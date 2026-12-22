@@ -25,9 +25,10 @@
     <string name="day_saturday_initial">S</string>
     <string name="day_sunday_initial">D</string>
     <string name="days_every_day">Cada día</string>
-    <string name="days_weekdays">L-V</string>
+    <string name="days_weekdays">Entre semana</string>
     <string name="days_weekdays_description">Lunes a viernes</string>
-    <string name="days_two">%1$s y %2$s</string>
+    <string name="days_weekend">Fin de semana</string>
+    <string name="days_list_description">%1$s y %2$s</string>
     <string name="alarms_no_labels">No existen etiquetas</string>
     <string name="alarms_show_all_labels">Mostrar todas las etiquetas</string>
     <string name="alarms_show_fewer_labels">Mostrar menos etiquetas</string>

@@ -12,17 +12,16 @@ private val weekend = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
 private val weekdays = DayOfWeek.entries.toSet() - weekend
 
 /**
- * The only place that decides how the days of an alarm are written. The format is provisional
- * until Trello card 9.
+ * The only place that decides how the days of an alarm are written: a phrase for the common groups,
+ * and short names for the rest. In the short names a hyphen means "to" and a space means "and", so
+ * Monday to Thursday and Saturday is "Mon-Thu Sat".
  *
  * With no days the text is empty: "Today" or "Tomorrow" needs the current time, which comes with
  * cards 4 and 13.
  */
 @Composable
 fun alarmDaysText(days: Set<DayOfWeek>): AlarmDaysText {
-    val sortedDays = days.sorted()
-    val names = sortedDays.map { stringResource(it.nameRes) }
-    val shortNames = sortedDays.map { stringResource(it.shortNameRes) }
+    val names = days.sorted().map { stringResource(it.nameRes) }
 
     return when {
         days.isEmpty() -> AlarmDaysText(text = "", description = "")
@@ -35,17 +34,31 @@ fun alarmDaysText(days: Set<DayOfWeek>): AlarmDaysText {
             text = stringResource(R.string.days_weekdays),
             description = stringResource(R.string.days_weekdays_description),
         )
-        days.size == 2 -> AlarmDaysText(
-            text = if (days == weekend) {
-                shortNames.joinToString("-")
-            } else {
-                stringResource(R.string.days_two, shortNames[0], shortNames[1])
-            },
-            description = stringResource(R.string.days_two, names[0], names[1]),
-        )
         else -> AlarmDaysText(
-            text = shortNames.joinToString("-"),
-            description = names.joinToString(", "),
+            text = if (days == weekend) stringResource(R.string.days_weekend) else shortText(days),
+            description = stringResource(
+                R.string.days_list_description,
+                names.dropLast(1).joinToString(", "),
+                names.last(),
+            ),
         )
     }
 }
+
+@Composable
+private fun shortText(days: Set<DayOfWeek>): String =
+    days.toRuns().map { run ->
+        val first = stringResource(run.first().shortNameRes)
+        if (run.size == 1) first else "$first-${stringResource(run.last().shortNameRes)}"
+    }.joinToString(" ")
+
+/** Groups the days that follow each other. The week starts on Monday, so Sunday never joins it. */
+private fun Set<DayOfWeek>.toRuns(): List<List<DayOfWeek>> =
+    sorted().fold(emptyList()) { runs, day ->
+        val lastRun = runs.lastOrNull()
+        if (lastRun != null && lastRun.last().value + 1 == day.value) {
+            runs.dropLast(1) + listOf(lastRun + day)
+        } else {
+            runs + listOf(listOf(day))
+        }
+    }

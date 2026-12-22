@@ -26,9 +26,11 @@
     <string name="day_saturday_initial">S</string>
     <string name="day_sunday_initial">S</string>
     <string name="days_every_day">Every day</string>
-    <string name="days_weekdays">Mon-Fri</string>
+    <string name="days_weekdays">Weekdays</string>
     <string name="days_weekdays_description">Monday to Friday</string>
-    <string name="days_two">%1$s &amp; %2$s</string>
+    <string name="days_weekend">Weekend</string>
+    <!-- What TalkBack reads: all the days but the last one, and the last one. -->
+    <string name="days_list_description">%1$s and %2$s</string>
     <string name="alarms_no_labels">No labels</string>
     <string name="alarms_show_all_labels">Show all labels</string>
     <string name="alarms_show_fewer_labels">Show fewer labels</string>

@@ -31,8 +31,8 @@ class AlarmDaysTextTest {
     fun spanish() = assertTexts(
         language = "es",
         everyDay to AlarmDaysText("Cada día", "Cada día"),
-        weekdays to AlarmDaysText("L-V", "Lunes a viernes"),
-        setOf(SATURDAY, SUNDAY) to AlarmDaysText("S-D", "Sábado y Domingo"),
+        weekdays to AlarmDaysText("Entre semana", "Lunes a viernes"),
+        setOf(SATURDAY, SUNDAY) to AlarmDaysText("Fin de semana", "Sábado y Domingo"),
         setOf(MONDAY) to AlarmDaysText("Lunes", "Lunes"),
         setOf(TUESDAY) to AlarmDaysText("Martes", "Martes"),
         setOf(WEDNESDAY) to AlarmDaysText("Miércoles", "Miércoles"),
@@ -40,12 +40,19 @@ class AlarmDaysTextTest {
         setOf(FRIDAY) to AlarmDaysText("Viernes", "Viernes"),
         setOf(SATURDAY) to AlarmDaysText("Sábado", "Sábado"),
         setOf(SUNDAY) to AlarmDaysText("Domingo", "Domingo"),
-        // Not "L-V", which means Monday to Friday.
-        setOf(FRIDAY, MONDAY) to AlarmDaysText("L y V", "Lunes y Viernes"),
-        setOf(FRIDAY, MONDAY, WEDNESDAY) to AlarmDaysText("L-X-V", "Lunes, Miércoles, Viernes"),
+        setOf(FRIDAY, MONDAY) to AlarmDaysText("L V", "Lunes y Viernes"),
+        setOf(FRIDAY, MONDAY, WEDNESDAY) to AlarmDaysText("L X V", "Lunes, Miércoles y Viernes"),
+        setOf(MONDAY, TUESDAY) to AlarmDaysText("L-M", "Lunes y Martes"),
+        // The week starts on Monday, so these two days are not a run.
+        setOf(SUNDAY, MONDAY) to AlarmDaysText("L D", "Lunes y Domingo"),
+        weekdays - FRIDAY to AlarmDaysText("L-J", "Lunes, Martes, Miércoles y Jueves"),
+        weekdays - FRIDAY + SATURDAY to
+            AlarmDaysText("L-J S", "Lunes, Martes, Miércoles, Jueves y Sábado"),
+        everyDay - SUNDAY to
+            AlarmDaysText("L-S", "Lunes, Martes, Miércoles, Jueves, Viernes y Sábado"),
         everyDay - WEDNESDAY to AlarmDaysText(
-            "L-M-J-V-S-D",
-            "Lunes, Martes, Jueves, Viernes, Sábado, Domingo",
+            "L-M J-D",
+            "Lunes, Martes, Jueves, Viernes, Sábado y Domingo",
         ),
         emptySet<DayOfWeek>() to AlarmDaysText("", ""),
     )
@@ -54,8 +61,8 @@ class AlarmDaysTextTest {
     fun english() = assertTexts(
         language = "en",
         everyDay to AlarmDaysText("Every day", "Every day"),
-        weekdays to AlarmDaysText("Mon-Fri", "Monday to Friday"),
-        setOf(SATURDAY, SUNDAY) to AlarmDaysText("Sat-Sun", "Saturday & Sunday"),
+        weekdays to AlarmDaysText("Weekdays", "Monday to Friday"),
+        setOf(SATURDAY, SUNDAY) to AlarmDaysText("Weekend", "Saturday and Sunday"),
         setOf(MONDAY) to AlarmDaysText("Monday", "Monday"),
         setOf(TUESDAY) to AlarmDaysText("Tuesday", "Tuesday"),
         setOf(WEDNESDAY) to AlarmDaysText("Wednesday", "Wednesday"),
@@ -63,12 +70,22 @@ class AlarmDaysTextTest {
         setOf(FRIDAY) to AlarmDaysText("Friday", "Friday"),
         setOf(SATURDAY) to AlarmDaysText("Saturday", "Saturday"),
         setOf(SUNDAY) to AlarmDaysText("Sunday", "Sunday"),
-        setOf(FRIDAY, MONDAY) to AlarmDaysText("Mon & Fri", "Monday & Friday"),
+        setOf(FRIDAY, MONDAY) to AlarmDaysText("Mon Fri", "Monday and Friday"),
         setOf(FRIDAY, MONDAY, WEDNESDAY) to
-            AlarmDaysText("Mon-Wed-Fri", "Monday, Wednesday, Friday"),
+            AlarmDaysText("Mon Wed Fri", "Monday, Wednesday and Friday"),
+        setOf(MONDAY, TUESDAY) to AlarmDaysText("Mon-Tue", "Monday and Tuesday"),
+        setOf(SUNDAY, MONDAY) to AlarmDaysText("Mon Sun", "Monday and Sunday"),
+        weekdays - FRIDAY to
+            AlarmDaysText("Mon-Thu", "Monday, Tuesday, Wednesday and Thursday"),
+        weekdays - FRIDAY + SATURDAY to
+            AlarmDaysText("Mon-Thu Sat", "Monday, Tuesday, Wednesday, Thursday and Saturday"),
+        everyDay - SUNDAY to AlarmDaysText(
+            "Mon-Sat",
+            "Monday, Tuesday, Wednesday, Thursday, Friday and Saturday",
+        ),
         everyDay - WEDNESDAY to AlarmDaysText(
-            "Mon-Tue-Thu-Fri-Sat-Sun",
-            "Monday, Tuesday, Thursday, Friday, Saturday, Sunday",
+            "Mon-Tue Thu-Sun",
+            "Monday, Tuesday, Thursday, Friday, Saturday and Sunday",
         ),
         emptySet<DayOfWeek>() to AlarmDaysText("", ""),
     )
