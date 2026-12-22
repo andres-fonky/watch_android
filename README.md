@@ -51,7 +51,14 @@ On Windows, use `gradlew.bat`. If macOS or Linux answers "permission denied", ru
    git switch -c feature/2-idiomas
    ```
 
-3. Make small commits that each do one thing. Start the message with a verb, such as `Add Spanish strings`.
+3. Make small commits that each do one thing. Write every commit message as `<type>: <description of the commit>`:
+
+   | Type | Use it for | Example |
+   |---|---|---|
+   | `feat` | New functionality | `feat: add Spanish strings` |
+   | `fix` | A bug fix | `fix: keep the selected tab after rotation` |
+   | `chore` | Maintenance, such as setup, dependencies, refactoring and documentation | `chore: update the Compose BOM` |
+
 4. Go through the [pull request checklist](#pull-request-checklist).
 5. Push the new branch: `git push -u origin feature/2-idiomas`. Claude can do this once per branch, so the work must be finished first. andres pushes any later changes.
 6. Open a pull request into `main`. Link the Trello card, say what changed and how it was tested, and add screenshots for visual changes.
