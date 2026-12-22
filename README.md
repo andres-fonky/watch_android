@@ -57,7 +57,7 @@ On Windows, use `gradlew.bat`. If macOS or Linux answers "permission denied", ru
    |---|---|---|
    | `feat` | New functionality | `feat: add Spanish strings` |
    | `fix` | A bug fix | `fix: keep the selected tab after rotation` |
-   | `core` | Everything else, such as setup, dependencies, refactoring and documentation | `core: update the Compose BOM` |
+   | `chore` | Maintenance, such as setup, dependencies, refactoring and documentation | `chore: update the Compose BOM` |
 
 4. Go through the [pull request checklist](#pull-request-checklist).
 5. Push the new branch: `git push -u origin feature/2-idiomas`. Claude can do this once per branch, so the work must be finished first. andres pushes any later changes.
