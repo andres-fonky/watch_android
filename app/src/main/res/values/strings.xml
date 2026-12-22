@@ -1,3 +1,7 @@
 <resources>
-    <string name="app_name">FonkyWatch</string>
+    <string name="app_name" translatable="false">FonkyWatch</string>
+    <string name="alarms_title">Alarms</string>
+    <string name="stopwatch_title">Stopwatch</string>
+    <string name="timer_title">Timer</string>
+    <string name="clock_title">Clock</string>
 </resources>
