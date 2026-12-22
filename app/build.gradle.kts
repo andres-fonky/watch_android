@@ -19,6 +19,12 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    androidResources {
+        // Only the languages the app is translated to: otherwise library translations make
+        // Android pick a language the app lacks. Add each new language here too.
+        localeFilters += listOf("en", "es")
+    }
+
     buildTypes {
         release {
             optimization {
