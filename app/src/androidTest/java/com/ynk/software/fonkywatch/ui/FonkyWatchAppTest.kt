@@ -1,6 +1,9 @@
 package com.ynk.software.fonkywatch.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -33,11 +36,15 @@ class FonkyWatchAppTest {
         R.string.clock_title,
     )
 
+    // The filters of the alarms screen are selectable too, but only menu options are tabs.
+    private val isMenuOption =
+        isSelectable() and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+
     @Test
     fun menu_showsTheFourOptionsInOrder() {
         setApp()
 
-        val options = composeRule.onAllNodes(isSelectable())
+        val options = composeRule.onAllNodes(isMenuOption)
         options.assertCountEquals(titles.size)
         titles.forEachIndexed { index, title -> options[index].assertTextEquals(text(title)) }
     }
@@ -74,12 +81,12 @@ class FonkyWatchAppTest {
 
     private fun assertCurrentScreen(@StringRes title: Int) {
         composeRule.onNode(isHeading()).assertTextEquals(text(title)).assertIsDisplayed()
-        composeRule.onAllNodes(isSelected()).assertCountEquals(1)
+        composeRule.onAllNodes(isMenuOption and isSelected()).assertCountEquals(1)
         option(title).assertIsSelected()
     }
 
     private fun option(@StringRes title: Int) =
-        composeRule.onNode(isSelectable() and hasText(text(title)))
+        composeRule.onNode(isMenuOption and hasText(text(title)))
 
     private fun text(@StringRes id: Int): String =
         InstrumentationRegistry.getInstrumentation().targetContext.getString(id)

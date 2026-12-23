@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.semantics
 fun TitledScreen(
     title: String,
     modifier: Modifier = Modifier,
+    floatingActionButton: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit = {},
 ) {
     Scaffold(
@@ -24,6 +25,7 @@ fun TitledScreen(
         topBar = {
             TopAppBar(title = { Text(title, modifier = Modifier.semantics { heading() }) })
         },
+        floatingActionButton = floatingActionButton,
         content = content,
     )
 }
