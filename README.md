@@ -44,11 +44,11 @@ To download the APK, open the run in the repository's **Actions** tab and look u
 1. **Every Trello card gets its own new branch in GitHub.**
 2. **Never push directly to `main`.**
 3. **Always create a pull request to merge a branch into `main`.**
-4. **Claude may push only to create a new branch, and may open a pull request for it.** Claude never pushes to `main`, never changes a branch that is already on GitHub, and never merges. andres does the rest.
+4. **Claude may always push to any branch except `main`, and may open pull requests.** Claude never merges. andres does that.
 
 ### From card to merge
 
-1. Pick a Trello card and check the cards it depends on.
+1. Pick a Trello card and check the cards it depends on. Before starting, move it to **En proceso**, and move any other card there whose pull request is merged to **Hecho**. Claude does this at the start of every task.
 2. Create a branch from an up-to-date `main`. Name it `feature/<card number>-<short-name>`, using the number in the card's URL:
 
    ```bash
@@ -66,7 +66,7 @@ To download the APK, open the run in the repository's **Actions** tab and look u
    | `chore` | Maintenance, such as setup, dependencies, refactoring and documentation | `chore: update the Compose BOM` |
 
 4. Go through the [pull request checklist](#pull-request-checklist).
-5. Push the new branch: `git push -u origin feature/2-idiomas`. Claude can do this once per branch, so the work must be finished first. andres pushes any later changes.
+5. Push the branch: `git push -u origin feature/2-idiomas`. Push later changes, such as review fixes, to the same branch.
 6. Open a pull request into `main`. Link the Trello card, say what changed and how it was tested, and add screenshots for visual changes.
 7. andres reviews and merges it, then deletes the branch.
 

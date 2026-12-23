@@ -5,13 +5,23 @@ Follow the code practices in `README.md`. Tasks are on Trello: https://trello.co
 
 ## Rules for Claude and every agent
 
-- Claude may push only to create a new branch, and may open a pull request for it. Claude never pushes to `main`, never changes a branch that is already on GitHub, and never merges. andres does the rest. This covers `git push`, the GitHub API and any other tool.
-- Before pushing, run `git ls-remote --heads origin <branch>`. If it prints anything, the branch already exists: do not push. Otherwise use `git push -u origin <branch>`, with the branch name written out.
+- Claude may always push to any branch except `main`, new or already on GitHub, and may open pull requests. Claude never pushes to `main` and never merges a pull request. andres does that. This covers `git push`, the GitHub API and any other tool.
+- Push with `git push -u origin <branch>`, with the branch name written out. `.claude/settings.json` blocks a push without a branch name, force pushes and deleting branches.
+- Before starting any task, update the Trello board as described in "Before starting a task".
 - Never commit to `main`. Each Trello card gets its own new branch, created from an up-to-date `main`: `feature/<card number>-<short-name>`, for example `feature/2-idiomas`.
 - `main` only changes through a pull request on GitHub.
 - The app starts in the phone's language, with English as the fallback.
 - One card at a time. Do not start work that belongs to another card.
 - Say what was tested and what was not.
+
+## Before starting a task
+
+The main conversation does this, before any other work:
+
+1. Move the task's Trello card to "En proceso".
+2. Check every other card in "En proceso". If its pull request is merged on GitHub, move the card to "Hecho". If the pull request is open, was closed without merging or does not exist, leave the card where it is.
+
+If there are no Trello tools, tell andres which cards to move.
 
 ## Working on a card
 
@@ -20,9 +30,9 @@ Follow the code practices in `README.md`. Tasks are on Trello: https://trello.co
 3. `data-layer`, `alarm-engineer` and `compose-ui` build their parts, in that order when a card needs several. They do not run at the same time on the same files.
 4. `android-tester` covers the acceptance criteria.
 5. `code-reviewer` checks the result. Fix what it finds.
-6. The main conversation commits on the card's branch, pushes it once as a new branch and opens the pull request, with a link to the card. If the branch is already on GitHub, it commits locally and gives andres the push command.
+6. The main conversation commits on the card's branch, pushes it and opens the pull request, with a link to the card. Later fixes are pushed to the same branch while its pull request is open.
 
-Agents leave their changes uncommitted. Only the main conversation creates branches, commits, pushes and opens pull requests.
+Agents leave their changes uncommitted. Only the main conversation moves Trello cards, creates branches, commits, pushes and opens pull requests.
 
 ## Commands
 
