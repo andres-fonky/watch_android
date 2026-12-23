@@ -1,33 +1,31 @@
 package com.ynk.software.fonkywatch.ui.alarms
 
-import android.content.res.Configuration
 import android.os.Build
-import android.view.ContextThemeWrapper
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -39,7 +37,6 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -232,6 +229,26 @@ class AlarmEditorDialogTest {
     }
 
     @Test
+    fun withoutLabels_thereIsNoRow_andANewOneCanBeTyped() {
+        var labels by mutableStateOf(listOf("Work", "Sport"))
+        composeRule.setContent { Editor(labels = labels) }
+        // The numbers of the clock may be selectable too, but only labels are also checkboxes.
+        val chips = composeRule.onAllNodes(
+            isSelectable() and
+                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox),
+        )
+        chips.assertCountEquals(2)
+
+        composeRule.runOnIdle { labels = emptyList() }
+
+        chips.assertCountEquals(0)
+        composeRule.onNodeWithContentDescription(text(R.string.alarms_show_all_labels))
+            .assertDoesNotExist()
+        labelField().performScrollTo().performTextInput("Gym")
+        assertAccepted(initialDraft.copy(label = "Gym"))
+    }
+
+    @Test
     fun label_isCutAtTwentyCharacters() {
         setDialog()
 
@@ -343,7 +360,7 @@ class AlarmEditorDialogTest {
     fun onASmallPhoneWithLargeText_everythingCanBeReached() {
         val sounds = List(30) { AlarmSound.Custom("content://sounds/$it", "Sound number $it") }
         composeRule.setContent { SmallPhoneWithLargeText { Editor(phoneSounds = sounds) } }
-        assertIsSmallPhoneWithLargeText()
+        composeRule.assertIsSmallPhoneWithLargeText()
 
         composeRule.onNodeWithText(text(R.string.alarm_create_title)).assertIsWhollyVisible()
         button(R.string.action_accept).assertIsWhollyVisible()
@@ -373,12 +390,13 @@ class AlarmEditorDialogTest {
         modifier: Modifier = Modifier,
         phoneSounds: List<AlarmSound.Custom> = listOf(bells, birds),
         is24Hour: Boolean = true,
+        labels: List<String> = listOf("Work", "Sport"),
     ) {
         FonkyWatchTheme {
             AlarmEditorDialog(
                 title = text(R.string.alarm_create_title),
                 initialDraft = initialDraft,
-                labels = listOf("Work", "Sport"),
+                labels = labels,
                 phoneSounds = phoneSounds,
                 is24Hour = is24Hour,
                 samplePlayer = samplePlayer,
@@ -387,54 +405,6 @@ class AlarmEditorDialogTest {
                 modifier = modifier,
             )
         }
-    }
-
-    /**
-     * Shows [content] as on a phone 320 dp wide with a font scale of 2.
-     *
-     * A `DeviceConfigurationOverride` does not reach dialogs: they read the density and the font
-     * scale again from the context of the view that opens them. So this changes that context.
-     */
-    @Composable
-    private fun SmallPhoneWithLargeText(content: @Composable () -> Unit) {
-        val windowWidth = LocalWindowInfo.current.containerSize.width
-        AndroidView(
-            factory = { context ->
-                val smallPhone = ContextThemeWrapper(context, 0).apply {
-                    applyOverrideConfiguration(
-                        Configuration().apply {
-                            fontScale = 2f
-                            densityDpi = windowWidth * 160 / 320
-                        },
-                    )
-                }
-                ComposeView(smallPhone).apply { setContent(content) }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
-
-    private fun assertIsSmallPhoneWithLargeText() {
-        val dialog = composeRule.onNode(isDialog())
-        val density = dialog.fetchSemanticsNode().layoutInfo.density
-        assertEquals(2f, density.fontScale, 0.01f)
-        val bounds = dialog.getUnclippedBoundsInRoot()
-        assertEquals(320f, (bounds.right - bounds.left).value, 4f)
-    }
-
-    /** Unlike [assertIsDisplayed], fails when only a part of the node can be seen. */
-    private fun SemanticsNodeInteraction.assertIsWhollyVisible(): SemanticsNodeInteraction {
-        assertIsDisplayed()
-        val whole = getUnclippedBoundsInRoot()
-        val visible = getBoundsInRoot()
-        val hidden = maxOf(
-            visible.left - whole.left,
-            visible.top - whole.top,
-            whole.right - visible.right,
-            whole.bottom - visible.bottom,
-        )
-        assertTrue("Only $visible of $whole can be seen", hidden < 1.dp)
-        return this
     }
 
     /** Taps the accept button and checks the alarm that it returns. */

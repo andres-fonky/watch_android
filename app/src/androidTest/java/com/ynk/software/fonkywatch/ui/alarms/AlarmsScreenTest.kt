@@ -25,6 +25,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -509,6 +510,98 @@ class AlarmsScreenTest {
         assertAlarms(viewModel, workAlarm, added, sportAlarm.copy(isEnabled = true))
     }
 
+    @Test
+    fun createLabel_addsAnUnselectedFilter_andOffersItInBothAlarmWindows() {
+        val viewModel = setScreenWithAlarms()
+        createLabelTitle().assertDoesNotExist()
+
+        openCreateLabel()
+        createLabelTitle().assertIsDisplayed()
+        createLabelItem().assertDoesNotExist()
+        setLabel("Gym")
+        button(R.string.action_accept).performClick()
+
+        assertNoWindow()
+        chip("Gym").assertIsDisplayed().assertIsNotSelected()
+        assertAlarms(viewModel, workAlarm, sportAlarm)
+        assertShownAlarms(workAlarm, sportAlarm)
+
+        addButton().performClick()
+        windowTitle().assertIsDisplayed()
+        windowChip("Gym").performScrollTo().assertIsDisplayed().assertIsNotSelected()
+        button(R.string.action_cancel).performClick()
+
+        card(workAlarm).performClick()
+        windowTitle(R.string.alarm_edit_title).assertIsDisplayed()
+        windowChip("Gym").performScrollTo().assertIsDisplayed().assertIsNotSelected()
+        windowChip("Work").assertIsSelected()
+    }
+
+    @Test
+    fun cancelWhileCreatingALabel_addsNothing() = assertCreatesNoLabel(
+        close = { button(R.string.action_cancel).performClick() },
+    )
+
+    @Test
+    fun backWhileCreatingALabel_addsNothing() = assertCreatesNoLabel(
+        close = {
+            // The field has focus from the start, so the first Back would only close the keyboard.
+            Espresso.closeSoftKeyboard()
+            Espresso.pressBack()
+        },
+    )
+
+    @Test
+    fun createLabelWindow_survivesRecreation() {
+        val viewModel = viewModelWithAlarms()
+        val restorationTester = StateRestorationTester(composeRule)
+        restorationTester.setContent { Screen(viewModel, getCurrentTime = { LocalTime.NOON }) }
+        openCreateLabel()
+        setLabel("Gym")
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        createLabelTitle().assertIsDisplayed()
+        labelField().assert(hasText("Gym"))
+        button(R.string.action_accept).performClick()
+        assertNoWindow()
+        chip("Gym").assertIsDisplayed()
+    }
+
+    @Test
+    fun labelTypedInAnAlarm_isOfferedInTheNextWindow() {
+        setScreenWithAlarms()
+        addButton().performClick()
+        windowChip("Gym").assertDoesNotExist()
+        setLabel("Gym")
+        button(R.string.action_accept).performClick()
+        assertNoWindow()
+
+        addButton().performClick()
+
+        windowChip("Gym").performScrollTo().assertIsDisplayed().assertIsNotSelected()
+    }
+
+    /** Opens the window to create a label, types one and closes it with [close]. */
+    private fun assertCreatesNoLabel(close: () -> Unit) {
+        val viewModel = setScreenWithAlarms()
+        val stateBefore = composeRule.runOnIdle { viewModel.uiState.value }
+        openCreateLabel()
+        setLabel("Gym")
+        labelField().assert(hasText("Gym"))
+
+        close()
+
+        assertNoWindow()
+        chip("Gym").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(stateBefore, viewModel.uiState.value) }
+    }
+
+    private fun openCreateLabel() {
+        composeRule.onNodeWithContentDescription(text(R.string.more_options)).performClick()
+        createLabelItem().performClick()
+    }
+
     /** Opens a window with [open], changes a day and the label and closes it with [close]. */
     private fun assertChangesNothing(open: () -> Unit, close: () -> Unit) {
         val viewModel = setScreenWithAlarms()
@@ -588,6 +681,7 @@ class AlarmsScreenTest {
                 onAlarmEnabledChange = onAlarmEnabledChange,
                 onAlarmClick = onAlarmClick,
                 onAddAlarm = onAddAlarm,
+                onCreateLabel = {},
                 modifier = modifier,
             )
         }
@@ -650,6 +744,12 @@ class AlarmsScreenTest {
     private fun windowTitle(@StringRes title: Int = R.string.alarm_create_title) =
         composeRule.onNodeWithText(text(title))
 
+    /** The option of the menu, which has the same text as the title of the window it opens. */
+    private fun createLabelItem() = button(R.string.label_create)
+
+    private fun createLabelTitle() =
+        composeRule.onNode(isHeading() and hasText(text(R.string.label_create)))
+
     private fun labelField() = composeRule.onNode(hasSetTextAction())
 
     private fun button(@StringRes name: Int) =
@@ -658,6 +758,10 @@ class AlarmsScreenTest {
     // The label is also written on the alarms, which are not selectable.
     private fun chip(label: String): SemanticsNodeInteraction =
         composeRule.onNode(isSelectable() and hasText(label))
+
+    /** A label of the window, which is over the labels of the screen. */
+    private fun windowChip(label: String): SemanticsNodeInteraction =
+        composeRule.onNode(isSelectable() and hasText(label) and hasAnyAncestor(isDialog()))
 
     private fun text(@StringRes id: Int): String = context.getString(id)
 }

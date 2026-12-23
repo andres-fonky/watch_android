@@ -37,6 +37,9 @@
     <string name="alarms_no_labels">No labels</string>
     <string name="alarms_show_all_labels">Show all labels</string>
     <string name="alarms_show_fewer_labels">Show fewer labels</string>
+    <string name="more_options">More options</string>
+    <string name="label_create">Create label</string>
+    <string name="label_exists">This label already exists</string>
     <string name="alarms_empty">No alarms</string>
     <string name="alarms_no_match">No alarms match this filter</string>
     <string name="alarms_add">Add alarm</string>

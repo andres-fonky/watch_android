@@ -2,29 +2,16 @@ package com.ynk.software.fonkywatch.ui.alarms
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDefaults
@@ -41,29 +28,21 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.cleanLabel
 import com.ynk.software.fonkywatch.data.findLabel
-import com.ynk.software.fonkywatch.data.limitTypedLabel
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
 import java.time.LocalTime
@@ -99,33 +78,19 @@ fun AlarmEditorDialog(
     var draft by rememberSaveable(stateSaver = NewAlarmSaver) { mutableStateOf(initialDraft) }
     var openList by rememberSaveable(stateSaver = OptionListSaver) { mutableStateOf(null) }
 
-    Dialog(
-        onDismissRequest = onCancel,
-        // Without decorFitsSystemWindows = false the keyboard insets do not reach the content.
-        properties = DialogProperties(
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        Box(
-            // The safe area includes the keyboard.
-            modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            AlarmEditor(
-                title = title,
-                draft = draft,
-                labels = labels,
-                is24Hour = is24Hour,
-                onEdit = { edit -> draft = draft.edit() },
-                onSoundClick = { openList = OptionList.SOUND },
-                onVibrationClick = { openList = OptionList.VIBRATION },
-                onAccept = { onAccept(draft.copy(label = draft.label?.let(::cleanLabel))) },
-                onCancel = onCancel,
-                modifier = modifier,
-            )
-        }
+    EditorWindow(onDismiss = onCancel) {
+        AlarmEditor(
+            title = title,
+            draft = draft,
+            labels = labels,
+            is24Hour = is24Hour,
+            onEdit = { edit -> draft = draft.edit() },
+            onSoundClick = { openList = OptionList.SOUND },
+            onVibrationClick = { openList = OptionList.VIBRATION },
+            onAccept = { onAccept(draft.copy(label = draft.label?.let(::cleanLabel))) },
+            onCancel = onCancel,
+            modifier = modifier,
+        )
     }
 
     when (openList) {
@@ -173,111 +138,50 @@ private fun AlarmEditor(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
-        // With the keyboard open in landscape, a fixed title and buttons would leave no room.
-        val scrollsWhole = maxHeight < MIN_HEIGHT_FOR_FIXED_PARTS
-        Surface(
-            modifier = Modifier.widthIn(max = 480.dp),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            Column(modifier = Modifier.padding(vertical = 12.dp)) {
-                if (!scrollsWhole) EditorTitle(title)
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (scrollsWhole) EditorTitle(title)
-                    val itemModifier = Modifier.padding(horizontal = 16.dp)
-                    DaySelector(
-                        selectedDays = draft.days,
-                        onDayChange = { day, isSelected ->
-                            onEdit { copy(days = if (isSelected) days + day else days - day) }
-                        },
-                    )
-                    LabelField(
-                        text = draft.label.orEmpty(),
-                        onTextChange = { onEdit { copy(label = it) } },
-                        modifier = itemModifier,
-                    )
-                    if (labels.isNotEmpty()) {
-                        val selectedLabel = draft.label?.let(labels::findLabel)
-                        LabelFilter(
-                            labels = labels,
-                            selectedLabel = selectedLabel,
-                            onLabelClick = { label ->
-                                onEdit { copy(label = label.takeIf { it != selectedLabel }) }
-                            },
-                            modifier = itemModifier,
-                        )
-                    }
-                    // No side padding: the clock needs 280 of the 304 dp that a small phone leaves.
-                    ClockDial(
-                        time = draft.time,
-                        is24Hour = is24Hour,
-                        onTimeChange = { onEdit { copy(time = it) } },
-                    )
-                    OptionButton(
-                        icon = R.drawable.ic_bell,
-                        name = stringResource(R.string.alarm_sound),
-                        value = soundName(draft.sound),
-                        onClick = onSoundClick,
-                        modifier = itemModifier,
-                    )
-                    OptionButton(
-                        icon = R.drawable.ic_vibration,
-                        name = stringResource(R.string.alarm_vibration),
-                        value = vibrationName(draft.vibration),
-                        onClick = onVibrationClick,
-                        modifier = itemModifier,
-                    )
-                    if (scrollsWhole) EditorButtons(onAccept, onCancel)
-                }
-                if (!scrollsWhole) EditorButtons(onAccept, onCancel)
-            }
+    EditorFrame(title = title, onAccept = onAccept, onCancel = onCancel, modifier = modifier) {
+        val itemModifier = Modifier.padding(horizontal = 16.dp)
+        DaySelector(
+            selectedDays = draft.days,
+            onDayChange = { day, isSelected ->
+                onEdit { copy(days = if (isSelected) days + day else days - day) }
+            },
+        )
+        LabelField(
+            text = draft.label.orEmpty(),
+            onTextChange = { onEdit { copy(label = it) } },
+            modifier = itemModifier,
+        )
+        if (labels.isNotEmpty()) {
+            val selectedLabel = draft.label?.let(labels::findLabel)
+            LabelFilter(
+                labels = labels,
+                selectedLabel = selectedLabel,
+                onLabelClick = { label ->
+                    onEdit { copy(label = label.takeIf { it != selectedLabel }) }
+                },
+                modifier = itemModifier,
+            )
         }
-    }
-}
-
-private val MIN_HEIGHT_FOR_FIXED_PARTS = 320.dp
-
-@Composable
-private fun EditorTitle(title: String, modifier: Modifier = Modifier) {
-    Text(
-        text = title,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .semantics { heading() },
-        style = MaterialTheme.typography.headlineSmall,
-    )
-}
-
-@Composable
-private fun EditorButtons(
-    onAccept: () -> Unit,
-    onCancel: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // Accept goes before Cancel on purpose, as in the design.
-    FlowRow(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-    ) {
-        Button(onClick = onAccept) { Text(stringResource(R.string.action_accept)) }
-        Button(
-            onClick = onCancel,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.tertiary,
-                contentColor = MaterialTheme.colorScheme.onTertiary,
-            ),
-        ) {
-            Text(stringResource(R.string.action_cancel))
-        }
+        // No side padding: the clock needs 280 of the 304 dp that a small phone leaves.
+        ClockDial(
+            time = draft.time,
+            is24Hour = is24Hour,
+            onTimeChange = { onEdit { copy(time = it) } },
+        )
+        OptionButton(
+            icon = R.drawable.ic_bell,
+            name = stringResource(R.string.alarm_sound),
+            value = soundName(draft.sound),
+            onClick = onSoundClick,
+            modifier = itemModifier,
+        )
+        OptionButton(
+            icon = R.drawable.ic_vibration,
+            name = stringResource(R.string.alarm_vibration),
+            value = vibrationName(draft.vibration),
+            onClick = onVibrationClick,
+            modifier = itemModifier,
+        )
     }
 }
 
@@ -298,21 +202,6 @@ private fun DaySelector(
             )
         },
         modifier = modifier,
-    )
-}
-
-@Composable
-private fun LabelField(text: String, onTextChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    OutlinedTextField(
-        value = text,
-        onValueChange = { onTextChange(limitTypedLabel(it)) },
-        modifier = modifier.fillMaxWidth(),
-        placeholder = { Text(stringResource(R.string.alarm_label)) },
-        keyboardOptions = KeyboardOptions(
-            capitalization = KeyboardCapitalization.Sentences,
-            imeAction = ImeAction.Done,
-        ),
-        singleLine = true,
     )
 }
 

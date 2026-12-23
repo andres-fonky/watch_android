@@ -23,4 +23,10 @@ interface AlarmRepository {
     suspend fun updateAlarm(id: Long, alarm: NewAlarm): Alarm?
 
     suspend fun setEnabled(id: Long, enabled: Boolean)
+
+    /**
+     * Stores the label [name] after [cleanLabel]. If it is blank or already exists, ignoring case,
+     * it changes nothing.
+     */
+    suspend fun addLabel(name: String)
 }

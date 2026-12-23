@@ -14,6 +14,7 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -75,6 +76,22 @@ class FonkyWatchAppTest {
         restorationTester.emulateSavedInstanceStateRestore()
 
         assertCurrentScreen(R.string.timer_title)
+    }
+
+    @Test
+    fun moreOptions_isOnlyOnAlarms() {
+        setApp()
+        val moreOptions = composeRule.onNodeWithContentDescription(text(R.string.more_options))
+        moreOptions.assertIsDisplayed()
+
+        (titles - R.string.alarms_title).forEach { title ->
+            option(title).performClick()
+            assertCurrentScreen(title)
+            moreOptions.assertDoesNotExist()
+        }
+
+        option(R.string.alarms_title).performClick()
+        moreOptions.assertIsDisplayed()
     }
 
     private fun setApp() = composeRule.setContent { FonkyWatchTheme { FonkyWatchApp() } }
