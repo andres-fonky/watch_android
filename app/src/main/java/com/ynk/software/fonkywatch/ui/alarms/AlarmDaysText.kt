@@ -1,9 +1,12 @@
 package com.ynk.software.fonkywatch.ui.alarms
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.ynk.software.fonkywatch.R
+import com.ynk.software.fonkywatch.data.Alarm
 import java.time.DayOfWeek
+import java.time.LocalTime
 
 /** The [text] to show for the days of an alarm, and the [description] that TalkBack reads. */
 data class AlarmDaysText(val text: String, val description: String)
@@ -16,15 +19,19 @@ private val weekdays = DayOfWeek.entries.toSet() - weekend
  * and short names for the rest. In the short names a hyphen means "to" and a space means "and", so
  * Monday to Thursday and Saturday is "Mon-Thu Sat".
  *
- * With no days the text is empty: "Today" or "Tomorrow" needs the current time, which comes with
- * cards 4 and 13.
+ * With no days the text says when the alarm rings, which depends on [now]: "Today" or "Tomorrow", or
+ * "Once" if it is off.
  */
 @Composable
-fun alarmDaysText(days: Set<DayOfWeek>): AlarmDaysText {
+fun alarmDaysText(alarm: Alarm, now: LocalTime): AlarmDaysText {
+    val days = alarm.days
     val names = days.sorted().map { stringResource(it.nameRes) }
 
     return when {
-        days.isEmpty() -> AlarmDaysText(text = "", description = "")
+        days.isEmpty() -> {
+            val day = stringResource(oneTimeAlarmDay(alarm.time, alarm.isEnabled, now).textRes)
+            AlarmDaysText(text = day, description = day)
+        }
         days.size == 1 -> AlarmDaysText(text = names.single(), description = names.single())
         days.size == DayOfWeek.entries.size -> {
             val everyDay = stringResource(R.string.days_every_day)
@@ -44,6 +51,14 @@ fun alarmDaysText(days: Set<DayOfWeek>): AlarmDaysText {
         )
     }
 }
+
+@get:StringRes
+private val OneTimeAlarmDay.textRes: Int
+    get() = when (this) {
+        OneTimeAlarmDay.TODAY -> R.string.days_today
+        OneTimeAlarmDay.TOMORROW -> R.string.days_tomorrow
+        OneTimeAlarmDay.ONCE -> R.string.days_once
+    }
 
 @Composable
 private fun shortText(days: Set<DayOfWeek>): String =

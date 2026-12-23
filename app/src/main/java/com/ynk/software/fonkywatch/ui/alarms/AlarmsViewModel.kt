@@ -2,17 +2,23 @@ package com.ynk.software.fonkywatch.ui.alarms
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.ynk.software.fonkywatch.data.Alarm
 import com.ynk.software.fonkywatch.data.AlarmRepository
+import com.ynk.software.fonkywatch.data.AlarmSound
+import com.ynk.software.fonkywatch.data.AlarmSoundRepository
 import com.ynk.software.fonkywatch.data.InMemoryAlarmRepository
+import com.ynk.software.fonkywatch.data.NewAlarm
+import com.ynk.software.fonkywatch.data.PhoneAlarmSoundRepository
 import java.time.DayOfWeek
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -32,6 +38,7 @@ data class AlarmsUiState(
 
 class AlarmsViewModel(
     private val repository: AlarmRepository,
+    soundRepository: AlarmSoundRepository,
 ) : ViewModel() {
 
     private data class Filter(val day: DayOfWeek? = null, val label: String? = null)
@@ -58,6 +65,11 @@ class AlarmsViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AlarmsUiState())
 
+    /** The phone's alarm sounds, read each time the window that offers them opens. */
+    val phoneSounds: StateFlow<List<AlarmSound.Custom>> =
+        flow { emit(soundRepository.getSounds().distinctBy { it.uri }) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     fun toggleDay(day: DayOfWeek) {
         filter.update { it.copy(day = if (it.day == day) null else day) }
     }
@@ -66,13 +78,29 @@ class AlarmsViewModel(
         filter.update { it.copy(label = if (it.label == label) null else label) }
     }
 
+    /** Adds [alarm] and clears the filters that would hide it. */
+    fun addAlarm(alarm: NewAlarm) {
+        viewModelScope.launch {
+            val added = repository.addAlarm(alarm)
+            filter.update { filter ->
+                Filter(
+                    day = filter.day?.takeIf { it in added.days },
+                    label = filter.label?.takeIf { it == added.label },
+                )
+            }
+        }
+    }
+
     fun setAlarmEnabled(id: Long, enabled: Boolean) {
         viewModelScope.launch { repository.setEnabled(id, enabled) }
     }
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer { AlarmsViewModel(InMemoryAlarmRepository()) }
+            initializer {
+                val application = checkNotNull(this[APPLICATION_KEY])
+                AlarmsViewModel(InMemoryAlarmRepository(), PhoneAlarmSoundRepository(application))
+            }
         }
     }
 }

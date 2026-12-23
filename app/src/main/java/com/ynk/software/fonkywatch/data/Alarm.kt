@@ -10,4 +10,6 @@ data class Alarm(
     val days: Set<DayOfWeek>,
     val label: String?,
     val isEnabled: Boolean,
+    val sound: AlarmSound = AlarmSound.PhoneDefault,
+    val vibration: Vibration = Vibration.BASIC,
 )
