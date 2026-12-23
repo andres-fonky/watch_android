@@ -104,7 +104,10 @@ fun AlarmsScreen(
         title = stringResource(R.string.alarms_title),
         modifier = modifier,
         floatingActionButton = {
-            FloatingActionButton(onClick = onAddAlarm) {
+            FloatingActionButton(
+                onClick = onAddAlarm,
+                containerColor = MaterialTheme.colorScheme.primary,
+            ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_add),
                     contentDescription = stringResource(R.string.alarms_add),

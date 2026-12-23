@@ -1,5 +1,6 @@
 package com.ynk.software.fonkywatch.ui.alarms
 
+import android.os.Build
 import android.text.format.DateFormat
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.width
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.Alarm
@@ -46,6 +48,8 @@ import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmSoundRepository
 import com.ynk.software.fonkywatch.data.InMemoryAlarmRepository
 import com.ynk.software.fonkywatch.data.Vibration
+import com.ynk.software.fonkywatch.ui.assertFillColor
+import com.ynk.software.fonkywatch.ui.theme.DarkColorScheme
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
 import java.time.LocalTime
@@ -103,6 +107,14 @@ class AlarmsScreenTest {
         addButton().performClick()
 
         composeRule.runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
+    fun addButton_isGreen() {
+        setScreen(AlarmsUiState(isLoading = false))
+
+        addButton().assertFillColor(DarkColorScheme.primary)
     }
 
     @Test
