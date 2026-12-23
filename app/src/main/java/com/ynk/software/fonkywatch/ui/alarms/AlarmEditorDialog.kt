@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.TimePickerLayoutType
 import androidx.compose.material3.TimePickerState
 import androidx.compose.runtime.Composable
@@ -336,7 +337,16 @@ private fun ClockDial(
     val clockDensity = Density(density.density, density.fontScale.coerceAtMost(MAX_CLOCK_FONT_SCALE))
     CompositionLocalProvider(LocalDensity provides clockDensity) {
         // Always vertical: the horizontal one, for landscape, does not fit in the window.
-        TimePicker(state = state, modifier = modifier, layoutType = TimePickerLayoutType.Vertical)
+        TimePicker(
+            state = state,
+            modifier = modifier,
+            // AM and PM are orange by default, which is only for Cancel.
+            colors = TimePickerDefaults.colors(
+                periodSelectorSelectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                periodSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+            layoutType = TimePickerLayoutType.Vertical,
+        )
     }
 }
 

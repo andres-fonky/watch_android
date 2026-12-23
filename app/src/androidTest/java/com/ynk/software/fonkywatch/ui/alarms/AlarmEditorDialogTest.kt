@@ -1,6 +1,7 @@
 package com.ynk.software.fonkywatch.ui.alarms
 
 import android.content.res.Configuration
+import android.os.Build
 import android.view.ContextThemeWrapper
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,11 +41,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.Vibration
+import com.ynk.software.fonkywatch.ui.assertFillColor
+import com.ynk.software.fonkywatch.ui.theme.DarkColorScheme
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.text.NumberFormat
 import java.time.DayOfWeek
@@ -145,6 +149,23 @@ class AlarmEditorDialogTest {
 
         clockBox(18).assertExists()
         assertAccepted(initialDraft.copy(time = LocalTime.of(18, 40)))
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
+    fun acceptIsGreen_andCancelIsOrange() {
+        setDialog()
+
+        button(R.string.action_accept).assertFillColor(DarkColorScheme.primary)
+        button(R.string.action_cancel).assertFillColor(DarkColorScheme.tertiary)
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
+    fun withTwelveHours_theChosenHalfOfTheDayIsGreen() {
+        composeRule.setContent { Editor(is24Hour = false) }
+
+        afternoon().performScrollTo().performClick().assertFillColor(DarkColorScheme.primaryContainer)
     }
 
     @Test
