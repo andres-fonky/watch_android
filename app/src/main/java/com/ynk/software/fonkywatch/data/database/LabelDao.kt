@@ -1,0 +1,28 @@
+package com.ynk.software.fonkywatch.data.database
+
+import androidx.room3.Dao
+import androidx.room3.Insert
+import androidx.room3.Query
+import androidx.room3.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface LabelDao {
+
+    /** From the oldest label to the newest. */
+    @Query("SELECT name FROM labels ORDER BY id")
+    fun getNamesStream(): Flow<List<String>>
+
+    @Query("SELECT * FROM labels WHERE name_key = :key")
+    suspend fun findByKey(key: String): LabelEntity?
+
+    /** Returns the new id. */
+    @Insert
+    suspend fun insert(label: LabelEntity): Long
+
+    @Update
+    suspend fun update(label: LabelEntity)
+
+    @Query("DELETE FROM labels WHERE name_key = :key")
+    suspend fun deleteByKey(key: String)
+}

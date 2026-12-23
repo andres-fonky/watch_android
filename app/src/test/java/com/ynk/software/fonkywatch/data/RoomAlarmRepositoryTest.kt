@@ -1,0 +1,390 @@
+package com.ynk.software.fonkywatch.data
+
+import android.app.Application
+import androidx.room3.Room
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import com.ynk.software.fonkywatch.data.database.FonkyWatchDatabase
+import java.time.DayOfWeek
+import java.time.LocalTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+
+/** Runs against the SQLite of Android that Robolectric brings, without a device. */
+@RunWith(RobolectricTestRunner::class)
+class RoomAlarmRepositoryTest {
+
+    private val context: Application = RuntimeEnvironment.getApplication()
+    private val database = Room.inMemoryDatabaseBuilder<FonkyWatchDatabase>(context)
+        .setDriver(AndroidSQLiteDriver())
+        .build()
+    private val repository = RoomAlarmRepository(database)
+
+    private val gymAlarm = NewAlarm(
+        time = LocalTime.of(6, 45),
+        days = setOf(DayOfWeek.MONDAY, DayOfWeek.SUNDAY),
+        label = "Gym",
+        sound = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells"),
+        vibration = Vibration.HEARTBEAT,
+    )
+
+    @After
+    fun closeDatabase() = database.close()
+
+    @Test
+    fun newDatabase_isEmpty() = runTest {
+        assertEquals(emptyList<Alarm>(), alarms())
+        assertEquals(emptyList<String>(), labels())
+    }
+
+    @Test
+    fun addAlarm_storesEveryChoiceEnabled() = runTest {
+        val added = repository.addAlarm(gymAlarm)
+
+        val expected = Alarm(
+            id = added.id,
+            time = LocalTime.of(6, 45),
+            days = setOf(DayOfWeek.MONDAY, DayOfWeek.SUNDAY),
+            label = "Gym",
+            isEnabled = true,
+            sound = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells"),
+            vibration = Vibration.HEARTBEAT,
+        )
+        assertEquals(expected, added)
+        assertEquals(listOf(expected), alarms())
+    }
+
+    @Test
+    fun everyDaySoundAndVibration_isReadAsItWasStored() = runTest {
+        val days = DayOfWeek.entries.map { setOf(it) } + listOf(emptySet(), DayOfWeek.entries.toSet())
+        val sounds = listOf(
+            AlarmSound.PhoneDefault,
+            AlarmSound.Silent,
+            AlarmSound.Custom(uri = "content://sounds/1", name = "Bells"),
+        )
+        val added = days.map { repository.addAlarm(NewAlarm(LocalTime.NOON, days = it)) } +
+            sounds.map { repository.addAlarm(NewAlarm(LocalTime.NOON, sound = it)) } +
+            Vibration.entries.map { repository.addAlarm(NewAlarm(LocalTime.NOON, vibration = it)) }
+
+        val stored = alarms()
+
+        assertEquals(added, stored)
+        assertEquals(days, stored.take(days.size).map { it.days })
+        assertEquals(sounds, stored.drop(days.size).take(sounds.size).map { it.sound })
+        assertEquals(Vibration.entries, stored.takeLast(Vibration.entries.size).map { it.vibration })
+    }
+
+    @Test
+    fun alarms_areOrderedByTimeWhateverTheirDays_andByIdWhenTheTimeIsTheSame() = runTest {
+        val night = repository.addAlarm(NewAlarm(LocalTime.of(23, 59), setOf(DayOfWeek.MONDAY)))
+        val morning = repository.addAlarm(NewAlarm(LocalTime.of(8, 30), setOf(DayOfWeek.SUNDAY)))
+        val early = repository.addAlarm(NewAlarm(LocalTime.of(8, 5)))
+        val sameTime = repository.addAlarm(NewAlarm(LocalTime.of(8, 30), setOf(DayOfWeek.MONDAY)))
+        val midnight = repository.addAlarm(NewAlarm(LocalTime.MIDNIGHT))
+        assertEquals(listOf(midnight, early, morning, sameTime, night), alarms())
+
+        val moved = repository.updateAlarm(night.id, NewAlarm(LocalTime.of(8, 6)))
+
+        assertEquals(listOf(midnight, early, moved, morning, sameTime), alarms())
+    }
+
+    @Test
+    fun setEnabled_changesOnlyTheTargetAlarm() = runTest {
+        val first = repository.addAlarm(gymAlarm)
+        val second = repository.addAlarm(NewAlarm(LocalTime.NOON))
+
+        repository.setEnabled(second.id, enabled = false)
+        assertEquals(listOf(first, second.copy(isEnabled = false)), alarms())
+
+        repository.setEnabled(second.id, enabled = true)
+        assertEquals(listOf(first, second), alarms())
+    }
+
+    @Test
+    fun updateAlarm_replacesEveryChoiceAndEnablesIt() = runTest {
+        val other = repository.addAlarm(NewAlarm(LocalTime.MIDNIGHT, label = "Work"))
+        val alarm = repository.addAlarm(NewAlarm(LocalTime.NOON, label = "Work"))
+        repository.setEnabled(alarm.id, enabled = false)
+
+        val updated = repository.updateAlarm(alarm.id, gymAlarm)
+
+        val expected = Alarm(
+            id = alarm.id,
+            time = gymAlarm.time,
+            days = gymAlarm.days,
+            label = "Gym",
+            isEnabled = true,
+            sound = gymAlarm.sound,
+            vibration = gymAlarm.vibration,
+        )
+        assertEquals(expected, updated)
+        assertEquals(listOf(other, expected), alarms())
+        assertEquals(listOf("Work", "Gym"), labels())
+    }
+
+    @Test
+    fun updateAlarm_canRemoveDaysLabelSoundAndVibration() = runTest {
+        val alarm = repository.addAlarm(gymAlarm)
+
+        val updated = repository.updateAlarm(
+            id = alarm.id,
+            alarm = NewAlarm(alarm.time, sound = AlarmSound.Silent, vibration = Vibration.NONE),
+        )
+
+        val expected = alarm.copy(
+            days = emptySet(),
+            label = null,
+            sound = AlarmSound.Silent,
+            vibration = Vibration.NONE,
+        )
+        assertEquals(expected, updated)
+        assertEquals(listOf(expected), alarms())
+        assertEquals(listOf("Gym"), labels())
+    }
+
+    @Test
+    fun unknownIds_changeNothing() = runTest {
+        val alarm = repository.addAlarm(gymAlarm)
+
+        assertNull(repository.updateAlarm(id = 99, alarm = NewAlarm(LocalTime.NOON, label = "New")))
+        repository.setEnabled(id = 99, enabled = false)
+        repository.deleteAlarm(id = 99)
+
+        assertEquals(listOf(alarm), alarms())
+        assertEquals(listOf("Gym"), labels())
+    }
+
+    @Test
+    fun deleteAlarm_deletesOnlyThatOne_andKeepsItsLabel() = runTest {
+        val alarm = repository.addAlarm(gymAlarm)
+        val other = repository.addAlarm(gymAlarm)
+
+        repository.deleteAlarm(alarm.id)
+        assertEquals(listOf(other), alarms())
+
+        repository.deleteAlarm(other.id)
+        assertEquals(emptyList<Alarm>(), alarms())
+        assertEquals(listOf("Gym"), labels())
+    }
+
+    @Test
+    fun idOfADeletedAlarm_isNotUsedAgain() = runTest {
+        val deleted = repository.addAlarm(gymAlarm)
+        repository.deleteAlarm(deleted.id)
+
+        assertNotEquals(deleted.id, repository.addAlarm(gymAlarm).id)
+    }
+
+    @Test
+    fun alarmLabel_isCleanedAndAddedToTheLabels() = runTest {
+        repository.addLabel("Work")
+
+        val added = repository.addAlarm(NewAlarm(LocalTime.NOON, label = "  Night   gym "))
+        val updated = repository.updateAlarm(added.id, NewAlarm(LocalTime.NOON, label = " Pool "))
+
+        assertEquals("Night gym", added.label)
+        assertEquals("Pool", updated?.label)
+        assertEquals(listOf("Work", "Night gym", "Pool"), labels())
+    }
+
+    @Test
+    fun alarmLabel_thatExistsInAnotherCase_isReused() = runTest {
+        repository.addLabel("Música")
+
+        val added = repository.addAlarm(NewAlarm(LocalTime.NOON, label = "MÚSICA"))
+        val updated = repository.updateAlarm(added.id, NewAlarm(LocalTime.NOON, label = " música "))
+
+        assertEquals("Música", added.label)
+        assertEquals("Música", updated?.label)
+        assertEquals(listOf("Música"), labels())
+    }
+
+    @Test
+    fun alarmLabel_thatIsBlank_isNoLabel() = runTest {
+        val added = repository.addAlarm(NewAlarm(LocalTime.NOON, label = "   "))
+
+        assertNull(added.label)
+        assertEquals(listOf(added), alarms())
+        assertEquals(emptyList<String>(), labels())
+    }
+
+    @Test
+    fun addLabel_cleansItAndAddsItAtTheEndWithoutChangingTheAlarms() = runTest {
+        val alarm = repository.addAlarm(NewAlarm(LocalTime.NOON, label = "Work"))
+
+        repository.addLabel("  Night   gym ")
+        repository.addLabel("a".repeat(MAX_LABEL_LENGTH + 1))
+
+        assertEquals(listOf("Work", "Night gym", "a".repeat(MAX_LABEL_LENGTH)), labels())
+        assertEquals(listOf(alarm), alarms())
+    }
+
+    @Test
+    fun addLabel_thatIsBlankOrExists_changesNothing() = runTest {
+        val labels = listOf("Work", "Música", "Night gym")
+        labels.forEach { repository.addLabel(it) }
+
+        listOf("", "   ", "WORK", "MÚSICA", " night   GYM ").forEach { repository.addLabel(it) }
+
+        assertEquals(labels, labels())
+    }
+
+    @Test
+    fun renameLabel_changesItInPlaceAndInItsAlarms() = runTest {
+        val gym = repository.addAlarm(gymAlarm)
+        val work = repository.addAlarm(NewAlarm(LocalTime.NOON, label = "Work"))
+
+        assertTrue(repository.renameLabel("Gym", "  Swimming   pool "))
+
+        assertEquals(listOf("Swimming pool", "Work"), labels())
+        assertEquals(listOf(gym.copy(label = "Swimming pool"), work), alarms())
+        // The old name is free again, and the new one is taken.
+        repository.addLabel("gym")
+        repository.addLabel("SWIMMING POOL")
+        assertEquals(listOf("Swimming pool", "Work", "gym"), labels())
+    }
+
+    @Test
+    fun renameLabel_canChangeOnlyTheCase() = runTest {
+        repository.addLabel("música")
+
+        assertTrue(repository.renameLabel("música", "Música"))
+
+        assertEquals(listOf("Música"), labels())
+    }
+
+    @Test
+    fun renameLabel_toABlankOrTakenName_orFromAnUnknownOne_changesNothing() = runTest {
+        repository.addLabel("Gym")
+        repository.addLabel("Work")
+
+        assertFalse(repository.renameLabel("Gym", "  "))
+        assertFalse(repository.renameLabel("Gym", "WORK"))
+        assertFalse(repository.renameLabel("Pool", "Sea"))
+
+        assertEquals(listOf("Gym", "Work"), labels())
+    }
+
+    @Test
+    fun deleteLabel_keepsItsAlarmsWithoutALabel() = runTest {
+        val gym = repository.addAlarm(gymAlarm)
+        repository.setEnabled(gym.id, enabled = false)
+        val work = repository.addAlarm(NewAlarm(LocalTime.NOON, label = "Work"))
+
+        repository.deleteLabel("Gym")
+        repository.deleteLabel("Unknown")
+
+        assertEquals(listOf("Work"), labels())
+        assertEquals(listOf(gym.copy(label = null, isEnabled = false), work), alarms())
+    }
+
+    @Test
+    fun alarms_emitAfterEveryChange() = runTest {
+        val emissions = collect(repository.getAlarmsStream())
+        assertEquals(emptyList<Alarm>(), emissions.receive())
+
+        val alarm = repository.addAlarm(gymAlarm)
+        assertEquals(listOf(alarm), emissions.receive())
+
+        repository.setEnabled(alarm.id, enabled = false)
+        assertEquals(listOf(alarm.copy(isEnabled = false)), emissions.receive())
+
+        val updated = repository.updateAlarm(alarm.id, gymAlarm.copy(time = LocalTime.NOON))
+        assertEquals(listOf(updated), emissions.receive())
+
+        repository.renameLabel("Gym", "Pool")
+        assertEquals(listOf(updated?.copy(label = "Pool")), emissions.receive())
+
+        repository.deleteAlarm(alarm.id)
+        assertEquals(emptyList<Alarm>(), emissions.receive())
+    }
+
+    @Test
+    fun labels_emitAfterEveryChange() = runTest {
+        val emissions = collect(repository.getLabelsStream())
+        assertEquals(emptyList<String>(), emissions.receive())
+
+        repository.addLabel("Work")
+        assertEquals(listOf("Work"), emissions.receive())
+
+        repository.addAlarm(gymAlarm)
+        assertEquals(listOf("Work", "Gym"), emissions.receive())
+
+        repository.deleteLabel("Work")
+        assertEquals(listOf("Gym"), emissions.receive())
+    }
+
+    @Test
+    fun addAlarm_fromSeveralThreads_losesNothingAndRepeatsNoIdOrLabel() = runTest {
+        val added = withContext(Dispatchers.Default) {
+            List(100) { index ->
+                async {
+                    val label = if (index % 2 == 0) "Gym" else "GYM"
+                    repository.addAlarm(NewAlarm(LocalTime.NOON, label = label))
+                }
+            }.awaitAll()
+        }
+
+        val label = labels().single()
+        assertEquals(100, added.map { it.id }.toSet().size)
+        assertEquals(added.toSet(), alarms().toSet())
+        assertEquals(setOf(label), added.map { it.label }.toSet())
+    }
+
+    @Test
+    fun alarmsAndLabels_areStillThereAfterClosingAndOpeningTheDatabase() = runTest {
+        val firstRun = FonkyWatchDatabase.open(context)
+        val expected = try {
+            val repository = RoomAlarmRepository(firstRun)
+            val gym = repository.addAlarm(gymAlarm)
+            val noon = repository.addAlarm(NewAlarm(LocalTime.NOON))
+            repository.addLabel("Unused")
+            repository.setEnabled(noon.id, enabled = false)
+            listOf(gym, noon.copy(isEnabled = false))
+        } finally {
+            firstRun.close()
+        }
+
+        val secondRun = FonkyWatchDatabase.open(context)
+        try {
+            val repository = RoomAlarmRepository(secondRun)
+            assertEquals(expected, repository.getAlarmsStream().first())
+            assertEquals(listOf("Gym", "Unused"), repository.getLabelsStream().first())
+        } finally {
+            secondRun.close()
+        }
+    }
+
+    private suspend fun alarms(): List<Alarm> = repository.getAlarmsStream().first()
+
+    private suspend fun labels(): List<String> = repository.getLabelsStream().first()
+
+    /** What [flow] emits from now until the end of the test. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T> TestScope.collect(flow: Flow<T>): Channel<T> {
+        val emissions = Channel<T>(Channel.UNLIMITED)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            flow.collect(emissions::send)
+        }
+        return emissions
+    }
+}

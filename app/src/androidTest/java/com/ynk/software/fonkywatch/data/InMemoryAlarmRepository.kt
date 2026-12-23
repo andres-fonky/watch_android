@@ -1,7 +1,5 @@
 package com.ynk.software.fonkywatch.data
 
-import java.time.DayOfWeek
-import java.time.LocalTime
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -9,13 +7,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 
-/**
- * Temporary mockup with sample alarms. It stores nothing, so changes are lost when the app closes.
- * Trello card 12 replaces it with real storage.
- */
+/** A repository for tests that stores nothing. It keeps the alarms in the order they were added. */
 class InMemoryAlarmRepository(
-    alarms: List<Alarm> = sampleAlarms,
-    labels: List<String> = sampleLabels,
+    alarms: List<Alarm> = emptyList(),
+    labels: List<String> = emptyList(),
 ) : AlarmRepository {
 
     /** One state, so that alarms and labels always change together. */
@@ -43,9 +38,19 @@ class InMemoryAlarmRepository(
         }
     }
 
+    override suspend fun deleteAlarm(id: Long) {
+        state.update { state -> state.copy(alarms = state.alarms.filter { it.id != id }) }
+    }
+
     override suspend fun addLabel(name: String) {
         state.update { it.plusLabel(name) }
     }
+
+    override suspend fun renameLabel(name: String, newName: String): Boolean =
+        throw UnsupportedOperationException("No screen renames labels yet")
+
+    override suspend fun deleteLabel(name: String): Unit =
+        throw UnsupportedOperationException("No screen deletes labels yet")
 
     private data class State(val alarms: List<Alarm>, val labels: List<String>) {
 
@@ -89,28 +94,3 @@ class InMemoryAlarmRepository(
             if (label == null || label in labels) labels else labels + label
     }
 }
-
-private val sampleLabels = listOf("Semana", "Deporte")
-
-private val sampleAlarms = listOf(
-    Alarm(
-        id = 1,
-        time = LocalTime.of(8, 30),
-        days = setOf(
-            DayOfWeek.MONDAY,
-            DayOfWeek.TUESDAY,
-            DayOfWeek.WEDNESDAY,
-            DayOfWeek.THURSDAY,
-            DayOfWeek.FRIDAY,
-        ),
-        label = "Semana",
-        isEnabled = true,
-    ),
-    Alarm(
-        id = 2,
-        time = LocalTime.of(18, 0),
-        days = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
-        label = "Deporte",
-        isEnabled = false,
-    ),
-)
