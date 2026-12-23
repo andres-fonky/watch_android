@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,34 +36,64 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.Alarm
+import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.ui.components.TitledScreen
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
 import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 
+/** @param getCurrentTime a function, not a `Clock`, which would keep the time zone it started with. */
 @Composable
 fun AlarmsScreen(
     modifier: Modifier = Modifier,
     viewModel: AlarmsViewModel = viewModel(factory = AlarmsViewModel.Factory),
+    getCurrentTime: () -> LocalTime = LocalTime::now,
+    samplePlayer: SoundSamplePlayer = rememberSoundSamplePlayer(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val is24Hour = is24HourFormat()
+    var isCreating by rememberSaveable { mutableStateOf(false) }
 
     AlarmsScreen(
         uiState = uiState,
-        is24Hour = is24HourFormat(),
+        is24Hour = is24Hour,
+        now = rememberCurrentTime(getCurrentTime),
         onDayClick = viewModel::toggleDay,
         onLabelClick = viewModel::toggleLabel,
         onAlarmEnabledChange = viewModel::setAlarmEnabled,
-        // Trello card 4 opens the window to create an alarm.
-        onAddAlarm = {},
+        onAddAlarm = { isCreating = true },
         modifier = modifier,
     )
+
+    if (isCreating) {
+        val phoneSounds by viewModel.phoneSounds.collectAsStateWithLifecycle()
+        // Saved, so that rotation does not read the time again.
+        val initialDraft = rememberSaveable(saver = NewAlarmSaver) {
+            NewAlarm(time = getCurrentTime().truncatedTo(ChronoUnit.MINUTES))
+        }
+        AlarmEditorDialog(
+            title = stringResource(R.string.alarm_create_title),
+            initialDraft = initialDraft,
+            labels = uiState.labels,
+            phoneSounds = phoneSounds,
+            is24Hour = is24Hour,
+            samplePlayer = samplePlayer,
+            onAccept = { alarm ->
+                // A quick second tap must not add the alarm twice.
+                if (isCreating) viewModel.addAlarm(alarm)
+                isCreating = false
+            },
+            onCancel = { isCreating = false },
+        )
+    }
 }
 
 @Composable
 fun AlarmsScreen(
     uiState: AlarmsUiState,
     is24Hour: Boolean,
+    now: LocalTime,
     onDayClick: (DayOfWeek) -> Unit,
     onLabelClick: (String) -> Unit,
     onAlarmEnabledChange: (id: Long, enabled: Boolean) -> Unit,
@@ -128,6 +159,7 @@ fun AlarmsScreen(
                     AlarmCard(
                         alarm = alarm,
                         is24Hour = is24Hour,
+                        now = now,
                         onEnabledChange = { onAlarmEnabledChange(alarm.id, it) },
                         modifier = itemModifier,
                     )
@@ -199,6 +231,13 @@ private val previewState = AlarmsUiState(
             label = null,
             isEnabled = true,
         ),
+        Alarm(
+            id = 4,
+            time = LocalTime.of(23, 0),
+            days = emptySet(),
+            label = null,
+            isEnabled = true,
+        ),
     ),
     labels = listOf("Semana", "Deporte"),
     hasAlarms = true,
@@ -211,6 +250,7 @@ private fun AlarmsScreenPreview(uiState: AlarmsUiState, is24Hour: Boolean = true
         AlarmsScreen(
             uiState = uiState,
             is24Hour = is24Hour,
+            now = LocalTime.NOON,
             onDayClick = {},
             onLabelClick = {},
             onAlarmEnabledChange = { _, _ -> },

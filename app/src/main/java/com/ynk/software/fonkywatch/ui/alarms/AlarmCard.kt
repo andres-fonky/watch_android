@@ -21,15 +21,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.Alarm
+import java.time.LocalTime
 
 @Composable
 internal fun AlarmCard(
     alarm: Alarm,
     is24Hour: Boolean,
+    now: LocalTime,
     onEnabledChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val daysText = alarmDaysText(alarm.days)
+    val daysText = alarmDaysText(alarm, now)
     val timeText = alarmTimeText(alarm.time, is24Hour, LocalConfiguration.current.locales[0])
     val switchDescription = stringResource(R.string.alarm_switch_description, timeText)
 
@@ -41,15 +43,13 @@ internal fun AlarmCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (daysText.text.isNotEmpty()) {
-                        Text(
-                            text = daysText.text,
-                            modifier = Modifier.semantics {
-                                contentDescription = daysText.description
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
+                    Text(
+                        text = daysText.text,
+                        modifier = Modifier.semantics {
+                            contentDescription = daysText.description
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                     if (alarm.label != null) {
                         Text(
                             text = alarm.label,

@@ -4,8 +4,10 @@ import java.time.DayOfWeek
 import java.time.LocalTime
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 
 /**
  * Temporary mockup with sample alarms. It stores nothing, so changes are lost when the app closes.
@@ -16,16 +18,47 @@ class InMemoryAlarmRepository(
     labels: List<String> = sampleLabels,
 ) : AlarmRepository {
 
-    private val alarmsState = MutableStateFlow(alarms)
-    private val labelsState = MutableStateFlow(labels)
+    /** One state, so that alarms and labels always change together. */
+    private val state = MutableStateFlow(State(alarms, labels))
 
-    override fun getAlarmsStream(): Flow<List<Alarm>> = alarmsState.asStateFlow()
+    override fun getAlarmsStream(): Flow<List<Alarm>> =
+        state.map { it.alarms }.distinctUntilChanged()
 
-    override fun getLabelsStream(): Flow<List<String>> = labelsState.asStateFlow()
+    override fun getLabelsStream(): Flow<List<String>> =
+        state.map { it.labels }.distinctUntilChanged()
+
+    override suspend fun addAlarm(alarm: NewAlarm): Alarm =
+        state.updateAndGet { it.plus(alarm) }.alarms.last()
 
     override suspend fun setEnabled(id: Long, enabled: Boolean) {
-        alarmsState.update { alarms ->
-            alarms.map { if (it.id == id) it.copy(isEnabled = enabled) else it }
+        state.update { state ->
+            state.copy(
+                alarms = state.alarms.map {
+                    if (it.id == id) it.copy(isEnabled = enabled) else it
+                },
+            )
+        }
+    }
+
+    private data class State(val alarms: List<Alarm>, val labels: List<String>) {
+
+        /** This state with [alarm] as its last alarm. */
+        fun plus(alarm: NewAlarm): State {
+            val cleaned = alarm.label?.let(::cleanLabel)
+            val existing = cleaned?.let(labels::findLabel)
+            val stored = Alarm(
+                id = (alarms.maxOfOrNull { it.id } ?: 0) + 1,
+                time = alarm.time,
+                days = alarm.days,
+                label = existing ?: cleaned,
+                isEnabled = true,
+                sound = alarm.sound,
+                vibration = alarm.vibration,
+            )
+            return State(
+                alarms = alarms + stored,
+                labels = if (cleaned != null && existing == null) labels + cleaned else labels,
+            )
         }
     }
 }

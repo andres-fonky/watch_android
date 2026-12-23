@@ -2,6 +2,11 @@ package com.ynk.software.fonkywatch.ui.alarms
 
 import com.ynk.software.fonkywatch.data.Alarm
 import com.ynk.software.fonkywatch.data.AlarmRepository
+import com.ynk.software.fonkywatch.data.AlarmSound
+import com.ynk.software.fonkywatch.data.AlarmSoundRepository
+import com.ynk.software.fonkywatch.data.NewAlarm
+import com.ynk.software.fonkywatch.data.Vibration
+import com.ynk.software.fonkywatch.data.findLabel
 import java.time.DayOfWeek
 import java.time.LocalTime
 import kotlinx.coroutines.Dispatchers
@@ -159,9 +164,143 @@ class AlarmsViewModelTest {
         assertEquals(listOf(1L, 2L, 3L, 4L), viewModel.shownIds())
     }
 
+    @Test
+    fun addedAlarm_appearsEnabledAndInTimeOrder() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+
+        viewModel.addAlarm(
+            NewAlarm(
+                time = LocalTime.of(8, 30),
+                days = setOf(DayOfWeek.FRIDAY),
+                label = "Sport",
+                sound = AlarmSound.Silent,
+                vibration = Vibration.NONE,
+            ),
+        )
+
+        assertEquals(listOf(1L, 2L, 5L, 3L, 4L), viewModel.shownIds())
+        assertEquals(
+            Alarm(
+                id = 5,
+                time = LocalTime.of(8, 30),
+                days = setOf(DayOfWeek.FRIDAY),
+                label = "Sport",
+                isEnabled = true,
+                sound = AlarmSound.Silent,
+                vibration = Vibration.NONE,
+            ),
+            viewModel.uiState.value.alarms[2],
+        )
+    }
+
+    @Test
+    fun addAlarm_clearsTheFiltersThatWouldHideIt() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Work")
+
+        viewModel.addAlarm(NewAlarm(LocalTime.of(6, 0), setOf(DayOfWeek.SUNDAY), label = "Sport"))
+
+        assertNull(viewModel.uiState.value.selectedDay)
+        assertNull(viewModel.uiState.value.selectedLabel)
+        assertEquals(listOf(5L, 1L, 2L, 3L, 4L), viewModel.shownIds())
+    }
+
+    @Test
+    fun addAlarm_withoutDaysOrLabel_clearsBothFilters() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Work")
+
+        viewModel.addAlarm(NewAlarm(LocalTime.of(6, 0)))
+
+        assertNull(viewModel.uiState.value.selectedDay)
+        assertNull(viewModel.uiState.value.selectedLabel)
+        assertTrue(5L in viewModel.shownIds())
+    }
+
+    @Test
+    fun addAlarm_keepsTheFiltersThatMatchIt() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Work")
+
+        viewModel.addAlarm(
+            NewAlarm(
+                time = LocalTime.of(6, 0),
+                days = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY),
+                label = "WORK",
+            ),
+        )
+
+        assertEquals(DayOfWeek.MONDAY, viewModel.uiState.value.selectedDay)
+        assertEquals("Work", viewModel.uiState.value.selectedLabel)
+        assertEquals(listOf(5L, 1L), viewModel.shownIds())
+    }
+
+    @Test
+    fun addAlarm_clearsOnlyTheFilterThatHidesIt() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Work")
+
+        viewModel.addAlarm(NewAlarm(LocalTime.of(6, 0), setOf(DayOfWeek.MONDAY), label = "Sport"))
+
+        assertEquals(DayOfWeek.MONDAY, viewModel.uiState.value.selectedDay)
+        assertNull(viewModel.uiState.value.selectedLabel)
+        assertEquals(listOf(5L, 1L, 2L), viewModel.shownIds())
+    }
+
+    @Test
+    fun addAlarm_withANewLabel_makesItAvailableAsAFilter() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+
+        viewModel.addAlarm(NewAlarm(LocalTime.of(6, 0), label = "Gym"))
+        assertEquals(listOf("Work", "Sport", "Gym"), viewModel.uiState.value.labels)
+
+        viewModel.toggleLabel("Gym")
+        assertEquals(listOf(5L), viewModel.shownIds())
+    }
+
+    @Test
+    fun addAlarm_withAnExistingLabelInAnotherCase_reusesIt() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+
+        viewModel.addAlarm(NewAlarm(LocalTime.of(6, 0), label = "sPORT"))
+
+        assertEquals(listOf("Work", "Sport"), viewModel.uiState.value.labels)
+        assertEquals("Sport", viewModel.uiState.value.alarms.first().label)
+    }
+
+    @Test
+    fun phoneSounds_areLoadedInOrderWithoutRepeatedUris() = runTest {
+        val bells = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells")
+        val birds = AlarmSound.Custom(uri = "content://sounds/2", name = "Birds")
+        // Two different sounds can have the same name.
+        val otherBells = AlarmSound.Custom(uri = "content://sounds/3", name = "Bells")
+        val viewModel = AlarmsViewModel(
+            repository,
+            FakeAlarmSoundRepository(bells, birds, bells.copy(name = "Bells again"), otherBells),
+        )
+        assertEquals(emptyList<AlarmSound.Custom>(), viewModel.phoneSounds.value)
+
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.phoneSounds.collect {}
+        }
+
+        assertEquals(listOf(bells, birds, otherBells), viewModel.phoneSounds.value)
+    }
+
     /** A ViewModel whose state is being collected, as it is while the screen is visible. */
     private fun TestScope.collectedViewModel(): AlarmsViewModel {
-        val viewModel = AlarmsViewModel(repository)
+        val viewModel = AlarmsViewModel(repository, FakeAlarmSoundRepository())
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect {}
         }
@@ -189,6 +328,12 @@ class AlarmsViewModelTest {
     ) = Alarm(id, LocalTime.of(hour, 0), days, label, isEnabled)
 }
 
+private class FakeAlarmSoundRepository(
+    private vararg val sounds: AlarmSound.Custom,
+) : AlarmSoundRepository {
+    override suspend fun getSounds(): List<AlarmSound.Custom> = sounds.toList()
+}
+
 /** Emits no alarms until [alarms] has a value, like storage that is still loading. */
 private class FakeAlarmRepository : AlarmRepository {
 
@@ -198,6 +343,22 @@ private class FakeAlarmRepository : AlarmRepository {
     override fun getAlarmsStream(): Flow<List<Alarm>> = alarms.filterNotNull()
 
     override fun getLabelsStream(): Flow<List<String>> = labels
+
+    override suspend fun addAlarm(alarm: NewAlarm): Alarm {
+        val label = alarm.label?.let { labels.value.findLabel(it) ?: it }
+        val added = Alarm(
+            id = alarms.value.orEmpty().maxOfOrNull { it.id }?.plus(1) ?: 1,
+            time = alarm.time,
+            days = alarm.days,
+            label = label,
+            isEnabled = true,
+            sound = alarm.sound,
+            vibration = alarm.vibration,
+        )
+        if (label != null && label !in labels.value) labels.update { it + label }
+        alarms.update { it.orEmpty() + added }
+        return added
+    }
 
     override suspend fun setEnabled(id: Long, enabled: Boolean) {
         alarms.update { alarms ->

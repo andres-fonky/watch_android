@@ -4,7 +4,9 @@ import android.text.format.DateFormat
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -14,22 +16,36 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.Alarm
+import com.ynk.software.fonkywatch.data.AlarmSound
+import com.ynk.software.fonkywatch.data.AlarmSoundRepository
 import com.ynk.software.fonkywatch.data.InMemoryAlarmRepository
+import com.ynk.software.fonkywatch.data.Vibration
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
 import java.time.LocalTime
@@ -120,8 +136,13 @@ class AlarmsScreenTest {
                 alarms = listOf(sportAlarm, workAlarm),
                 labels = listOf("Work", "Sport"),
             ),
+            NoSounds,
         )
-        composeRule.setContent { FonkyWatchTheme { AlarmsScreen(viewModel = viewModel) } }
+        composeRule.setContent {
+            FonkyWatchTheme {
+                AlarmsScreen(viewModel = viewModel, getCurrentTime = { LocalTime.NOON })
+            }
+        }
         assertShownAlarms(workAlarm, sportAlarm)
 
         day(R.string.day_tuesday).performClick().assertIsSelected()
@@ -189,6 +210,189 @@ class AlarmsScreenTest {
             .assertIsNotDisplayed()
     }
 
+    @Test
+    fun addButton_opensTheWindowWithItsTitle() {
+        setScreenWithAlarms()
+        windowTitle().assertDoesNotExist()
+
+        addButton().performClick()
+
+        windowTitle().assertIsDisplayed()
+    }
+
+    @Test
+    fun acceptWithoutChanges_addsAOneTimeAlarmForTheCurrentMinute() {
+        val viewModel = setScreenWithAlarms(getCurrentTime = { LocalTime.of(12, 0, 40) })
+
+        addButton().performClick()
+        button(R.string.action_accept).performClick()
+
+        windowTitle().assertDoesNotExist()
+        val added = Alarm(
+            id = 3,
+            time = LocalTime.NOON,
+            days = emptySet(),
+            label = null,
+            isEnabled = true,
+            sound = AlarmSound.PhoneDefault,
+            vibration = Vibration.BASIC,
+        )
+        composeRule.runOnIdle {
+            assertEquals(listOf(workAlarm, added, sportAlarm), viewModel.uiState.value.alarms)
+        }
+        composeRule.onNodeWithText(text(R.string.days_tomorrow)).assertIsDisplayed()
+    }
+
+    @Test
+    fun accept_storesEveryChoice_showsTheAlarmInItsPlaceSwitchedOn_andClosesTheWindow() {
+        val viewModel = setScreenWithAlarms()
+
+        addButton().performClick()
+        windowDay(R.string.day_monday).performScrollTo().performClick()
+        windowDay(R.string.day_wednesday).performScrollTo().performClick()
+        labelField().performScrollTo().performTextInput(" Gym ")
+        chooseOption(R.string.alarm_sound, R.string.alarm_sound_silent)
+        chooseOption(R.string.alarm_vibration, R.string.alarm_vibration_none)
+        button(R.string.action_accept).performClick()
+
+        windowTitle().assertDoesNotExist()
+        val added = Alarm(
+            id = 3,
+            time = LocalTime.NOON,
+            days = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY),
+            label = "Gym",
+            isEnabled = true,
+            sound = AlarmSound.Silent,
+            vibration = Vibration.NONE,
+        )
+        composeRule.runOnIdle {
+            assertEquals(listOf(workAlarm, added, sportAlarm), viewModel.uiState.value.alarms)
+        }
+        assertShownAlarms(workAlarm, added, sportAlarm)
+        composeRule.onAllNodes(isToggleable())[1].assertIsOn()
+        chip("Gym").assertExists()
+    }
+
+    @Test
+    fun accept_withTheFiltersOfAnotherAlarm_stillShowsTheNewOne() {
+        setScreenWithAlarms()
+        day(R.string.day_tuesday).performClick()
+        chip("Work").performClick()
+        assertShownAlarms(workAlarm)
+
+        addButton().performClick()
+        button(R.string.action_accept).performClick()
+
+        day(R.string.day_tuesday).assertIsNotSelected()
+        chip("Work").assertIsNotSelected()
+        assertShownAlarms(workAlarm, workAlarm.copy(time = LocalTime.NOON), sportAlarm)
+    }
+
+    @Test
+    fun cancel_changesNothing() = assertChangesNothing {
+        button(R.string.action_cancel).performClick()
+    }
+
+    @Test
+    fun back_changesNothing() = assertChangesNothing { Espresso.pressBack() }
+
+    @Test
+    fun windowOpenedAgainAfterCancel_startsFromTheDefaults() {
+        var now = LocalTime.NOON
+        val viewModel = setScreenWithAlarms(getCurrentTime = { now })
+        addButton().performClick()
+        windowDay(R.string.day_monday).performScrollTo().performClick()
+        button(R.string.action_cancel).performClick()
+
+        now = LocalTime.of(13, 0)
+        addButton().performClick()
+        windowDay(R.string.day_monday).assertIsOff()
+        button(R.string.action_accept).performClick()
+
+        composeRule.runOnIdle {
+            assertEquals(LocalTime.of(13, 0), viewModel.uiState.value.alarms[1].time)
+        }
+    }
+
+    @Test
+    fun openWindow_survivesRecreation_andKeepsTheTimeItOpenedWith() {
+        var now = LocalTime.NOON
+        val viewModel = viewModelWithAlarms()
+        val restorationTester = StateRestorationTester(composeRule)
+        restorationTester.setContent {
+            FonkyWatchTheme {
+                AlarmsScreen(
+                    viewModel = viewModel,
+                    getCurrentTime = { now },
+                    samplePlayer = FakeSoundSamplePlayer(),
+                )
+            }
+        }
+        addButton().performClick()
+        windowDay(R.string.day_friday).performScrollTo().performClick()
+
+        now = LocalTime.of(13, 0)
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        windowTitle().assertIsDisplayed()
+        windowDay(R.string.day_friday).assertIsOn()
+        button(R.string.action_accept).performClick()
+        composeRule.runOnIdle {
+            val added = viewModel.uiState.value.alarms[1]
+            assertEquals(LocalTime.NOON, added.time)
+            assertEquals(setOf(DayOfWeek.FRIDAY), added.days)
+        }
+    }
+
+    /** Opens the window, types a new label and closes it with [close]. */
+    private fun assertChangesNothing(close: () -> Unit) {
+        val viewModel = setScreenWithAlarms()
+        val stateBefore = composeRule.runOnIdle { viewModel.uiState.value }
+        addButton().performClick()
+        windowDay(R.string.day_monday).performScrollTo().performClick()
+        // Without focus, because Back would only close the keyboard.
+        labelField().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Gym")) }
+        labelField().assert(hasText("Gym"))
+
+        close()
+
+        windowTitle().assertDoesNotExist()
+        assertShownAlarms(workAlarm, sportAlarm)
+        chip("Gym").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(stateBefore, viewModel.uiState.value) }
+    }
+
+    private fun chooseOption(@StringRes list: Int, @StringRes option: Int) {
+        button(list).performScrollTo().performClick()
+        composeRule.onNode(isSelectable() and hasText(text(option))).performClick()
+        button(R.string.action_close).performClick()
+    }
+
+    private fun viewModelWithAlarms() = AlarmsViewModel(
+        InMemoryAlarmRepository(
+            alarms = listOf(sportAlarm, workAlarm),
+            labels = listOf("Work", "Sport"),
+        ),
+        NoSounds,
+    )
+
+    /** The whole screen, with [workAlarm] at 8:30 and [sportAlarm] at 18:00. */
+    private fun setScreenWithAlarms(
+        getCurrentTime: () -> LocalTime = { LocalTime.NOON },
+    ): AlarmsViewModel {
+        val viewModel = viewModelWithAlarms()
+        composeRule.setContent {
+            FonkyWatchTheme {
+                AlarmsScreen(
+                    viewModel = viewModel,
+                    getCurrentTime = getCurrentTime,
+                    samplePlayer = FakeSoundSamplePlayer(),
+                )
+            }
+        }
+        return viewModel
+    }
+
     private fun setScreen(
         uiState: AlarmsUiState,
         modifier: Modifier = Modifier,
@@ -199,6 +403,7 @@ class AlarmsScreenTest {
             AlarmsScreen(
                 uiState = uiState,
                 is24Hour = true,
+                now = LocalTime.NOON,
                 onDayClick = {},
                 onLabelClick = {},
                 onAlarmEnabledChange = onAlarmEnabledChange,
@@ -237,9 +442,25 @@ class AlarmsScreenTest {
 
     private fun day(@StringRes name: Int) = composeRule.onNodeWithContentDescription(text(name))
 
+    /** A day of the window, which is over the days of the screen. */
+    private fun windowDay(@StringRes name: Int) = composeRule.onNode(
+        hasContentDescription(text(name)) and hasAnyAncestor(isDialog()),
+    )
+
+    private fun windowTitle() = composeRule.onNodeWithText(text(R.string.alarm_create_title))
+
+    private fun labelField() = composeRule.onNode(hasSetTextAction())
+
+    private fun button(@StringRes name: Int) =
+        composeRule.onNode(hasText(text(name)) and hasClickAction())
+
     // The label is also written on the alarms, which are not selectable.
     private fun chip(label: String): SemanticsNodeInteraction =
         composeRule.onNode(isSelectable() and hasText(label))
 
     private fun text(@StringRes id: Int): String = context.getString(id)
+}
+
+private object NoSounds : AlarmSoundRepository {
+    override suspend fun getSounds(): List<AlarmSound.Custom> = emptyList()
 }

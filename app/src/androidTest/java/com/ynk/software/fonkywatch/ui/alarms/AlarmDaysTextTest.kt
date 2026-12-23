@@ -5,6 +5,7 @@ import androidx.compose.ui.test.Locales
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ynk.software.fonkywatch.data.Alarm
 import java.time.DayOfWeek
 import java.time.DayOfWeek.FRIDAY
 import java.time.DayOfWeek.MONDAY
@@ -13,6 +14,7 @@ import java.time.DayOfWeek.SUNDAY
 import java.time.DayOfWeek.THURSDAY
 import java.time.DayOfWeek.TUESDAY
 import java.time.DayOfWeek.WEDNESDAY
+import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -24,6 +26,8 @@ class AlarmDaysTextTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    private val alarmAtNoon =
+        Alarm(id = 1, time = LocalTime.NOON, days = emptySet(), label = null, isEnabled = true)
     private val everyDay = DayOfWeek.entries.toSet()
     private val weekdays = setOf(MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY)
 
@@ -54,7 +58,7 @@ class AlarmDaysTextTest {
             "L-M J-D",
             "Lunes, Martes, Jueves, Viernes, Sábado y Domingo",
         ),
-        emptySet<DayOfWeek>() to AlarmDaysText("", ""),
+        emptySet<DayOfWeek>() to AlarmDaysText("Hoy", "Hoy"),
     )
 
     @Test
@@ -87,8 +91,44 @@ class AlarmDaysTextTest {
             "Mon-Tue Thu-Sun",
             "Monday, Tuesday, Thursday, Friday, Saturday and Sunday",
         ),
-        emptySet<DayOfWeek>() to AlarmDaysText("", ""),
+        emptySet<DayOfWeek>() to AlarmDaysText("Today", "Today"),
     )
+
+    @Test
+    fun alarmWithoutDays_inSpanish() =
+        assertOneTimeTexts("es", today = "Hoy", tomorrow = "Mañana", once = "Una vez")
+
+    @Test
+    fun alarmWithoutDays_inEnglish() =
+        assertOneTimeTexts("en", today = "Today", tomorrow = "Tomorrow", once = "Once")
+
+    /** Checks an alarm for 12:00 before, at and after that time, and switched off. */
+    private fun assertOneTimeTexts(
+        language: String,
+        today: String,
+        tomorrow: String,
+        once: String,
+    ) {
+        val disabledAlarm = alarmAtNoon.copy(isEnabled = false)
+        var actual = emptyList<AlarmDaysText>()
+        composeRule.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.Locales(LocaleList(language)),
+            ) {
+                actual = listOf(
+                    alarmDaysText(alarmAtNoon, now = LocalTime.of(11, 59)),
+                    alarmDaysText(alarmAtNoon, now = LocalTime.NOON),
+                    alarmDaysText(alarmAtNoon, now = LocalTime.of(12, 1)),
+                    alarmDaysText(disabledAlarm, now = LocalTime.of(11, 59)),
+                    alarmDaysText(disabledAlarm, now = LocalTime.of(12, 1)),
+                )
+            }
+        }
+        val expected = listOf(today, tomorrow, tomorrow, once, once)
+        composeRule.runOnIdle {
+            assertEquals(expected.map { AlarmDaysText(text = it, description = it) }, actual)
+        }
+    }
 
     private fun assertTexts(
         language: String,
@@ -99,7 +139,9 @@ class AlarmDaysTextTest {
             DeviceConfigurationOverride(
                 DeviceConfigurationOverride.Locales(LocaleList(language)),
             ) {
-                actual = expected.map { (days, _) -> days to alarmDaysText(days) }
+                actual = expected.map { (days, _) ->
+                    days to alarmDaysText(alarmAtNoon.copy(days = days), now = LocalTime.of(8, 0))
+                }
             }
         }
         composeRule.runOnIdle { assertEquals(expected.toList(), actual) }

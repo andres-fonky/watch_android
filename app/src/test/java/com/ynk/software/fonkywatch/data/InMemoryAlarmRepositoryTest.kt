@@ -2,13 +2,18 @@ package com.ynk.software.fonkywatch.data
 
 import java.time.DayOfWeek
 import java.time.LocalTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class InMemoryAlarmRepositoryTest {
@@ -50,5 +55,113 @@ class InMemoryAlarmRepositoryTest {
         repository.setEnabled(id = 99, enabled = true)
 
         assertEquals(listOf(first, second), repository.getAlarmsStream().first())
+    }
+
+    @Test
+    fun addAlarm_storesEveryChoiceEnabledWithANewId() = runTest {
+        val sound = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells")
+
+        val added = repository.addAlarm(
+            NewAlarm(
+                time = LocalTime.of(6, 45),
+                days = setOf(DayOfWeek.SUNDAY),
+                label = "  Gym ",
+                sound = sound,
+                vibration = Vibration.HEARTBEAT,
+            ),
+        )
+
+        val expected = Alarm(
+            id = 3,
+            time = LocalTime.of(6, 45),
+            days = setOf(DayOfWeek.SUNDAY),
+            label = "Gym",
+            isEnabled = true,
+            sound = sound,
+            vibration = Vibration.HEARTBEAT,
+        )
+        assertEquals(expected, added)
+        assertEquals(listOf(first, second, expected), repository.getAlarmsStream().first())
+    }
+
+    @Test
+    fun addAlarm_keepsSilentAndNoVibration() = runTest {
+        val added = repository.addAlarm(
+            NewAlarm(LocalTime.NOON, sound = AlarmSound.Silent, vibration = Vibration.NONE),
+        )
+
+        assertEquals(AlarmSound.Silent, added.sound)
+        assertEquals(Vibration.NONE, added.vibration)
+    }
+
+    @Test
+    fun addAlarm_toAnEmptyRepository_works() = runTest {
+        val repository = InMemoryAlarmRepository(alarms = emptyList(), labels = emptyList())
+
+        val added = repository.addAlarm(NewAlarm(LocalTime.MIDNIGHT))
+
+        assertEquals(listOf(added), repository.getAlarmsStream().first())
+    }
+
+    @Test
+    fun addAlarm_withANewLabel_addsItToTheLabels() = runTest {
+        val repository = InMemoryAlarmRepository(alarms = emptyList(), labels = listOf("Work"))
+
+        repository.addAlarm(NewAlarm(LocalTime.NOON, label = " Gym "))
+
+        assertEquals(listOf("Work", "Gym"), repository.getLabelsStream().first())
+    }
+
+    @Test
+    fun addAlarm_withAnExistingLabelInAnotherCase_reusesIt() = runTest {
+        val repository = InMemoryAlarmRepository(alarms = emptyList(), labels = listOf("Música"))
+
+        val added = repository.addAlarm(NewAlarm(LocalTime.NOON, label = "MÚSICA"))
+
+        assertEquals("Música", added.label)
+        assertEquals(listOf("Música"), repository.getLabelsStream().first())
+    }
+
+    @Test
+    fun addAlarm_withABlankLabel_hasNoLabel() = runTest {
+        val repository = InMemoryAlarmRepository(alarms = emptyList(), labels = listOf("Work"))
+
+        val added = repository.addAlarm(NewAlarm(LocalTime.NOON, label = "   "))
+
+        assertNull(added.label)
+        assertEquals(listOf("Work"), repository.getLabelsStream().first())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun labels_doNotEmitWhenOnlyTheAlarmsChange() = runTest {
+        val emissions = mutableListOf<List<String>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            repository.getLabelsStream().toList(emissions)
+        }
+
+        repository.addAlarm(NewAlarm(LocalTime.NOON))
+        repository.setEnabled(id = 1, enabled = false)
+
+        assertEquals(1, emissions.size)
+    }
+
+    @Test
+    fun addAlarm_fromSeveralThreads_losesNothingAndRepeatsNoIdOrLabel() = runTest {
+        val repository = InMemoryAlarmRepository(alarms = emptyList(), labels = emptyList())
+
+        val added = withContext(Dispatchers.Default) {
+            List(500) { index ->
+                async {
+                    val label = if (index % 2 == 0) "Gym" else "GYM"
+                    repository.addAlarm(NewAlarm(LocalTime.NOON, label = label))
+                }
+            }.awaitAll()
+        }
+
+        val label = repository.getLabelsStream().first().single()
+        assertEquals(500, added.map { it.id }.toSet().size)
+        assertEquals(added.toSet(), repository.getAlarmsStream().first().toSet())
+        assertEquals(setOf(label), added.map { it.label }.toSet())
     }
 }
