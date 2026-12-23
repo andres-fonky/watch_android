@@ -15,5 +15,12 @@ interface AlarmRepository {
      */
     suspend fun addAlarm(alarm: NewAlarm): Alarm
 
+    /**
+     * Replaces every choice of the alarm with this [id] by those of [alarm], enables it and returns
+     * it as stored. Its label is treated as in [addAlarm], and the old one stays in the labels.
+     * If no alarm has this [id], it changes nothing and returns null.
+     */
+    suspend fun updateAlarm(id: Long, alarm: NewAlarm): Alarm?
+
     suspend fun setEnabled(id: Long, enabled: Boolean)
 }

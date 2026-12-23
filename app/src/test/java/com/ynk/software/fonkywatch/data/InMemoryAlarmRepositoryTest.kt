@@ -132,6 +132,99 @@ class InMemoryAlarmRepositoryTest {
         assertEquals(listOf("Work"), repository.getLabelsStream().first())
     }
 
+    @Test
+    fun updateAlarm_replacesEveryChoiceInPlaceAndEnablesIt() = runTest {
+        val repository = InMemoryAlarmRepository(alarms = listOf(second, first))
+        val sound = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells")
+
+        val updated = repository.updateAlarm(
+            id = 2,
+            alarm = NewAlarm(
+                time = LocalTime.of(6, 45),
+                days = setOf(DayOfWeek.SUNDAY),
+                label = "Gym",
+                sound = sound,
+                vibration = Vibration.HEARTBEAT,
+            ),
+        )
+
+        val expected = Alarm(
+            id = 2,
+            time = LocalTime.of(6, 45),
+            days = setOf(DayOfWeek.SUNDAY),
+            label = "Gym",
+            isEnabled = true,
+            sound = sound,
+            vibration = Vibration.HEARTBEAT,
+        )
+        assertEquals(expected, updated)
+        assertEquals(listOf(expected, first), repository.getAlarmsStream().first())
+    }
+
+    @Test
+    fun updateAlarm_canRemoveDaysLabelSoundAndVibration() = runTest {
+        val updated = repository.updateAlarm(
+            id = 1,
+            alarm = NewAlarm(first.time, sound = AlarmSound.Silent, vibration = Vibration.NONE),
+        )
+
+        val expected = first.copy(
+            days = emptySet(),
+            label = null,
+            sound = AlarmSound.Silent,
+            vibration = Vibration.NONE,
+        )
+        assertEquals(expected, updated)
+        assertEquals(listOf(expected, second), repository.getAlarmsStream().first())
+    }
+
+    @Test
+    fun updateAlarm_withoutChanges_onlyEnablesIt() = runTest {
+        val updated = repository.updateAlarm(id = 2, alarm = NewAlarm(second.time))
+
+        assertEquals(second.copy(isEnabled = true), updated)
+        assertEquals(
+            listOf(first, second.copy(isEnabled = true)),
+            repository.getAlarmsStream().first(),
+        )
+    }
+
+    @Test
+    fun updateAlarm_withUnknownId_changesNothing() = runTest {
+        val repository =
+            InMemoryAlarmRepository(alarms = listOf(first, second), labels = listOf("Work"))
+
+        val updated =
+            repository.updateAlarm(id = 99, alarm = NewAlarm(LocalTime.NOON, label = "Gym"))
+
+        assertNull(updated)
+        assertEquals(listOf(first, second), repository.getAlarmsStream().first())
+        assertEquals(listOf("Work"), repository.getLabelsStream().first())
+    }
+
+    @Test
+    fun updateAlarm_withANewLabel_cleansAndAddsItAndKeepsTheOldOne() = runTest {
+        val repository = InMemoryAlarmRepository(alarms = listOf(first), labels = listOf("Work"))
+
+        val updated =
+            repository.updateAlarm(id = 1, alarm = NewAlarm(first.time, label = "  Night   gym "))
+
+        assertEquals("Night gym", updated?.label)
+        assertEquals(listOf("Work", "Night gym"), repository.getLabelsStream().first())
+    }
+
+    @Test
+    fun updateAlarm_withAnExistingLabelInAnotherCase_reusesIt() = runTest {
+        val repository =
+            InMemoryAlarmRepository(alarms = listOf(first), labels = listOf("Work", "Música"))
+
+        val updated =
+            repository.updateAlarm(id = 1, alarm = NewAlarm(first.time, label = " MÚSICA "))
+
+        assertEquals("Música", updated?.label)
+        assertEquals(listOf("Work", "Música"), repository.getLabelsStream().first())
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun labels_doNotEmitWhenOnlyTheAlarmsChange() = runTest {

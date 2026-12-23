@@ -53,7 +53,8 @@ fun AlarmsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val is24Hour = is24HourFormat()
-    var isCreating by rememberSaveable { mutableStateOf(false) }
+    // Saved with its draft, so that rotation does not read the time or the alarm again.
+    var openEditor by rememberSaveable(stateSaver = OpenEditorSaver) { mutableStateOf(null) }
 
     AlarmsScreen(
         uiState = uiState,
@@ -62,32 +63,55 @@ fun AlarmsScreen(
         onDayClick = viewModel::toggleDay,
         onLabelClick = viewModel::toggleLabel,
         onAlarmEnabledChange = viewModel::setAlarmEnabled,
-        onAddAlarm = { isCreating = true },
+        // Two quick taps must not change a window that is already open.
+        onAlarmClick = { alarm ->
+            if (openEditor == null) openEditor = OpenEditor(alarm.id, alarm.toNewAlarm())
+        },
+        onAddAlarm = {
+            if (openEditor == null) {
+                val now = getCurrentTime().truncatedTo(ChronoUnit.MINUTES)
+                openEditor = OpenEditor(alarmId = null, initialDraft = NewAlarm(time = now))
+            }
+        },
         modifier = modifier,
     )
 
-    if (isCreating) {
+    openEditor?.let { editor ->
         val phoneSounds by viewModel.phoneSounds.collectAsStateWithLifecycle()
-        // Saved, so that rotation does not read the time again.
-        val initialDraft = rememberSaveable(saver = NewAlarmSaver) {
-            NewAlarm(time = getCurrentTime().truncatedTo(ChronoUnit.MINUTES))
-        }
         AlarmEditorDialog(
-            title = stringResource(R.string.alarm_create_title),
-            initialDraft = initialDraft,
+            title = if (editor.alarmId == null) {
+                stringResource(R.string.alarm_create_title)
+            } else {
+                stringResource(R.string.alarm_edit_title)
+            },
+            initialDraft = editor.initialDraft,
             labels = uiState.labels,
             phoneSounds = phoneSounds,
             is24Hour = is24Hour,
             samplePlayer = samplePlayer,
             onAccept = { alarm ->
-                // A quick second tap must not add the alarm twice.
-                if (isCreating) viewModel.addAlarm(alarm)
-                isCreating = false
+                // Read again, because a quick second tap must not save the alarm twice.
+                openEditor?.let { (alarmId) ->
+                    openEditor = null
+                    if (alarmId == null) {
+                        viewModel.addAlarm(alarm)
+                    } else {
+                        viewModel.updateAlarm(alarmId, alarm)
+                    }
+                }
             },
-            onCancel = { isCreating = false },
+            onCancel = { openEditor = null },
         )
     }
 }
+
+private fun Alarm.toNewAlarm() = NewAlarm(
+    time = time,
+    days = days,
+    label = label,
+    sound = sound,
+    vibration = vibration,
+)
 
 @Composable
 fun AlarmsScreen(
@@ -97,6 +121,7 @@ fun AlarmsScreen(
     onDayClick: (DayOfWeek) -> Unit,
     onLabelClick: (String) -> Unit,
     onAlarmEnabledChange: (id: Long, enabled: Boolean) -> Unit,
+    onAlarmClick: (Alarm) -> Unit,
     onAddAlarm: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -163,6 +188,7 @@ fun AlarmsScreen(
                         alarm = alarm,
                         is24Hour = is24Hour,
                         now = now,
+                        onClick = { onAlarmClick(alarm) },
                         onEnabledChange = { onAlarmEnabledChange(alarm.id, it) },
                         modifier = itemModifier,
                     )
@@ -257,6 +283,7 @@ private fun AlarmsScreenPreview(uiState: AlarmsUiState, is24Hour: Boolean = true
             onDayClick = {},
             onLabelClick = {},
             onAlarmEnabledChange = { _, _ -> },
+            onAlarmClick = {},
             onAddAlarm = {},
         )
     }

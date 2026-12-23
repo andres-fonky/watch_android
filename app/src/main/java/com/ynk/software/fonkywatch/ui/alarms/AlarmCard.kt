@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -28,14 +29,23 @@ internal fun AlarmCard(
     alarm: Alarm,
     is24Hour: Boolean,
     now: LocalTime,
+    onClick: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val daysText = alarmDaysText(alarm, now)
     val timeText = alarmTimeText(alarm.time, is24Hour, LocalConfiguration.current.locales[0])
     val switchDescription = stringResource(R.string.alarm_switch_description, timeText)
+    val editLabel = stringResource(R.string.alarm_edit_title)
 
-    OutlinedCard(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
+    OutlinedCard(
+        onClick = onClick,
+        // Only names the action for TalkBack. "this" tells it apart from the parameter.
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { this.onClick(label = editLabel, action = null) },
+        shape = MaterialTheme.shapes.extraLarge,
+    ) {
         Row(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -12,6 +12,14 @@ private const val PHONE_DEFAULT = "default"
 private const val SILENT = "silent"
 private const val CUSTOM = "custom"
 
+/**
+ * The window that is open, to create an alarm or to edit one.
+ *
+ * @property alarmId the alarm to update, or null to create one.
+ * @property initialDraft what the window starts with.
+ */
+internal data class OpenEditor(val alarmId: Long?, val initialDraft: NewAlarm)
+
 /** Keeps an alarm that is being edited after rotation and process death. */
 internal val NewAlarmSaver: Saver<NewAlarm, Any> = listSaver<NewAlarm, String?>(
     save = { alarm ->
@@ -44,5 +52,26 @@ internal val NewAlarmSaver: Saver<NewAlarm, Any> = listSaver<NewAlarm, String?>(
             },
             days = saved.drop(6).map { DayOfWeek.valueOf(requireNotNull(it)) }.toSet(),
         )
+    },
+)
+
+/** Keeps the open window. The empty list stands for none, and saves nothing. */
+internal val OpenEditorSaver: Saver<OpenEditor?, Any> = listSaver<OpenEditor?, Any?>(
+    save = { editor ->
+        if (editor == null) {
+            emptyList()
+        } else {
+            listOf(editor.alarmId, with(NewAlarmSaver) { save(editor.initialDraft) })
+        }
+    },
+    restore = { saved ->
+        if (saved.isEmpty()) {
+            null
+        } else {
+            OpenEditor(
+                alarmId = saved[0] as Long?,
+                initialDraft = requireNotNull(NewAlarmSaver.restore(requireNotNull(saved[1]))),
+            )
+        }
     },
 )

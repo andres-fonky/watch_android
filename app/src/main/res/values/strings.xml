@@ -42,6 +42,7 @@
     <string name="alarms_add">Add alarm</string>
     <string name="alarm_switch_description">Alarm: %1$s</string>
     <string name="alarm_create_title">Create alarm</string>
+    <string name="alarm_edit_title">Edit alarm</string>
     <string name="alarm_label">Label</string>
     <string name="alarm_sound">Sound</string>
     <string name="alarm_sound_phone">Phone\'s alarm sound</string>
