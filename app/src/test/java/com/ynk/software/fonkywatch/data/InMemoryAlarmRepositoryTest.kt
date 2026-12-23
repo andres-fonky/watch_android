@@ -225,6 +225,39 @@ class InMemoryAlarmRepositoryTest {
         assertEquals(listOf("Work", "Música"), repository.getLabelsStream().first())
     }
 
+    @Test
+    fun addLabel_cleansItAndAddsItAtTheEndWithoutChangingTheAlarms() = runTest {
+        val repository =
+            InMemoryAlarmRepository(alarms = listOf(first, second), labels = listOf("Work"))
+
+        repository.addLabel("  Night   gym ")
+
+        assertEquals(listOf("Work", "Night gym"), repository.getLabelsStream().first())
+        assertEquals(listOf(first, second), repository.getAlarmsStream().first())
+    }
+
+    @Test
+    fun addLabel_thatExistsInAnotherCaseOrWithExtraSpaces_changesNothing() = runTest {
+        val labels = listOf("Work", "Música", "Night gym")
+        val repository = InMemoryAlarmRepository(alarms = emptyList(), labels = labels)
+
+        repository.addLabel("WORK")
+        repository.addLabel("MÚSICA")
+        repository.addLabel(" night   GYM ")
+
+        assertEquals(labels, repository.getLabelsStream().first())
+    }
+
+    @Test
+    fun addLabel_thatIsBlank_changesNothing() = runTest {
+        val repository = InMemoryAlarmRepository(alarms = emptyList(), labels = listOf("Work"))
+
+        repository.addLabel("")
+        repository.addLabel("   ")
+
+        assertEquals(listOf("Work"), repository.getLabelsStream().first())
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun labels_doNotEmitWhenOnlyTheAlarmsChange() = runTest {

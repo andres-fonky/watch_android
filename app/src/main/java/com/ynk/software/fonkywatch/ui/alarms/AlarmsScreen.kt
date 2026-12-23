@@ -55,6 +55,9 @@ fun AlarmsScreen(
     val is24Hour = is24HourFormat()
     // Saved with its draft, so that rotation does not read the time or the alarm again.
     var openEditor by rememberSaveable(stateSaver = OpenEditorSaver) { mutableStateOf(null) }
+    var isCreatingLabel by rememberSaveable { mutableStateOf(false) }
+    // Quick taps must not open a second window, or change the one that is already open.
+    val isWindowOpen = { openEditor != null || isCreatingLabel }
 
     AlarmsScreen(
         uiState = uiState,
@@ -63,18 +66,29 @@ fun AlarmsScreen(
         onDayClick = viewModel::toggleDay,
         onLabelClick = viewModel::toggleLabel,
         onAlarmEnabledChange = viewModel::setAlarmEnabled,
-        // Two quick taps must not change a window that is already open.
         onAlarmClick = { alarm ->
-            if (openEditor == null) openEditor = OpenEditor(alarm.id, alarm.toNewAlarm())
+            if (!isWindowOpen()) openEditor = OpenEditor(alarm.id, alarm.toNewAlarm())
         },
         onAddAlarm = {
-            if (openEditor == null) {
+            if (!isWindowOpen()) {
                 val now = getCurrentTime().truncatedTo(ChronoUnit.MINUTES)
                 openEditor = OpenEditor(alarmId = null, initialDraft = NewAlarm(time = now))
             }
         },
+        onCreateLabel = { if (!isWindowOpen()) isCreatingLabel = true },
         modifier = modifier,
     )
+
+    if (isCreatingLabel) {
+        CreateLabelDialog(
+            labels = uiState.labels,
+            onAccept = { label ->
+                isCreatingLabel = false
+                viewModel.addLabel(label)
+            },
+            onCancel = { isCreatingLabel = false },
+        )
+    }
 
     openEditor?.let { editor ->
         val phoneSounds by viewModel.phoneSounds.collectAsStateWithLifecycle()
@@ -123,11 +137,13 @@ fun AlarmsScreen(
     onAlarmEnabledChange: (id: Long, enabled: Boolean) -> Unit,
     onAlarmClick: (Alarm) -> Unit,
     onAddAlarm: () -> Unit,
+    onCreateLabel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     TitledScreen(
         title = stringResource(R.string.alarms_title),
         modifier = modifier,
+        actions = { AlarmsMenu(onCreateLabel = onCreateLabel) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAddAlarm,
@@ -285,6 +301,7 @@ private fun AlarmsScreenPreview(uiState: AlarmsUiState, is24Hour: Boolean = true
             onAlarmEnabledChange = { _, _ -> },
             onAlarmClick = {},
             onAddAlarm = {},
+            onCreateLabel = {},
         )
     }
 }

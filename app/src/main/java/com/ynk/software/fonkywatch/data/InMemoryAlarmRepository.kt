@@ -43,6 +43,10 @@ class InMemoryAlarmRepository(
         }
     }
 
+    override suspend fun addLabel(name: String) {
+        state.update { it.plusLabel(name) }
+    }
+
     private data class State(val alarms: List<Alarm>, val labels: List<String>) {
 
         /** This state with [alarm] as its last alarm. */
@@ -59,6 +63,12 @@ class InMemoryAlarmRepository(
                 alarms = alarms.map { if (it.id == id) stored else it },
                 labels = labelsWith(stored.label),
             )
+        }
+
+        /** This state with the cleaned [name] as its last label, unless it is blank or exists. */
+        fun plusLabel(name: String): State {
+            val cleaned = cleanLabel(name) ?: return this
+            return if (labels.findLabel(cleaned) == null) copy(labels = labels + cleaned) else this
         }
 
         /** This draft as an enabled alarm. An existing label is reused as it is written. */

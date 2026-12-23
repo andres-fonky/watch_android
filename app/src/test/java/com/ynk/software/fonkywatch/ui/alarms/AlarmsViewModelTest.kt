@@ -6,6 +6,7 @@ import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmSoundRepository
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.Vibration
+import com.ynk.software.fonkywatch.data.cleanLabel
 import com.ynk.software.fonkywatch.data.findLabel
 import java.time.DayOfWeek
 import java.time.LocalTime
@@ -385,6 +386,22 @@ class AlarmsViewModelTest {
     }
 
     @Test
+    fun addLabel_addsItToTheLabelsAndKeepsTheFiltersAndTheShownAlarms() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Work")
+        val before = viewModel.uiState.value
+
+        viewModel.addLabel("Gym")
+
+        assertEquals(before.copy(labels = listOf("Work", "Sport", "Gym")), viewModel.uiState.value)
+        assertEquals(DayOfWeek.MONDAY, viewModel.uiState.value.selectedDay)
+        assertEquals("Work", viewModel.uiState.value.selectedLabel)
+        assertEquals(listOf(1L), viewModel.shownIds())
+    }
+
+    @Test
     fun phoneSounds_areLoadedInOrderWithoutRepeatedUris() = runTest {
         val bells = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells")
         val birds = AlarmSound.Custom(uri = "content://sounds/2", name = "Birds")
@@ -481,5 +498,10 @@ private class FakeAlarmRepository : AlarmRepository {
         alarms.update { alarms ->
             alarms?.map { if (it.id == id) it.copy(isEnabled = enabled) else it }
         }
+    }
+
+    override suspend fun addLabel(name: String) {
+        val label = cleanLabel(name) ?: return
+        labels.update { if (it.findLabel(label) == null) it + label else it }
     }
 }

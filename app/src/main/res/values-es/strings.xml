@@ -35,6 +35,9 @@
     <string name="alarms_no_labels">No existen etiquetas</string>
     <string name="alarms_show_all_labels">Mostrar todas las etiquetas</string>
     <string name="alarms_show_fewer_labels">Mostrar menos etiquetas</string>
+    <string name="more_options">Más opciones</string>
+    <string name="label_create">Crear etiqueta</string>
+    <string name="label_exists">Esta etiqueta ya existe</string>
     <string name="alarms_empty">No hay alarmas</string>
     <string name="alarms_no_match">Ninguna alarma con este filtro</string>
     <string name="alarms_add">Añadir alarma</string>

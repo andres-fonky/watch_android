@@ -21,6 +21,7 @@ class ColorContrastTest {
             "other menu options" to (onSurfaceVariant to surfaceContainer),
             "window" to (onSurface to surfaceContainerHigh),
             "secondary text in the window" to (onSurfaceVariant to surfaceContainerHigh),
+            "error in the window" to (error to surfaceContainerHigh),
             "unselected day in the window" to (onSurface to surface),
             "text button in the window" to (primary to surfaceContainerHigh),
             "clock numbers" to (onSurface to surfaceContainerHighest),

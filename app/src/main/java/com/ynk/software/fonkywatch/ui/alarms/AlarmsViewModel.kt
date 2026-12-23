@@ -99,6 +99,11 @@ class AlarmsViewModel(
         viewModelScope.launch { repository.setEnabled(id, enabled) }
     }
 
+    /** Adds the label [name] if it is new. The filters stay as they are. */
+    fun addLabel(name: String) {
+        viewModelScope.launch { repository.addLabel(name) }
+    }
+
     private fun clearFiltersThatHide(alarm: Alarm) {
         filter.update { filter ->
             Filter(
