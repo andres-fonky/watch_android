@@ -40,6 +40,7 @@
     <string name="alarms_add">Añadir alarma</string>
     <string name="alarm_switch_description">Alarma: %1$s</string>
     <string name="alarm_create_title">Crear alarma</string>
+    <string name="alarm_edit_title">Editar alarma</string>
     <string name="alarm_label">Etiqueta</string>
     <string name="alarm_sound">Sonido</string>
     <string name="alarm_sound_phone">Sonido del móvil</string>

@@ -81,18 +81,31 @@ class AlarmsViewModel(
     /** Adds [alarm] and clears the filters that would hide it. */
     fun addAlarm(alarm: NewAlarm) {
         viewModelScope.launch {
-            val added = repository.addAlarm(alarm)
-            filter.update { filter ->
-                Filter(
-                    day = filter.day?.takeIf { it in added.days },
-                    label = filter.label?.takeIf { it == added.label },
-                )
-            }
+            clearFiltersThatHide(repository.addAlarm(alarm))
+        }
+    }
+
+    /**
+     * Replaces the choices of the alarm with this [id] by those of [alarm], enables it and clears
+     * the filters that would hide it. Does nothing if the alarm no longer exists.
+     */
+    fun updateAlarm(id: Long, alarm: NewAlarm) {
+        viewModelScope.launch {
+            repository.updateAlarm(id, alarm)?.let(::clearFiltersThatHide)
         }
     }
 
     fun setAlarmEnabled(id: Long, enabled: Boolean) {
         viewModelScope.launch { repository.setEnabled(id, enabled) }
+    }
+
+    private fun clearFiltersThatHide(alarm: Alarm) {
+        filter.update { filter ->
+            Filter(
+                day = filter.day?.takeIf { it in alarm.days },
+                label = filter.label?.takeIf { it == alarm.label },
+            )
+        }
     }
 
     companion object {

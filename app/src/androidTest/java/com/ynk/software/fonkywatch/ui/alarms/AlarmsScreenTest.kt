@@ -4,6 +4,7 @@ import android.os.Build
 import android.text.format.DateFormat
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -80,6 +81,17 @@ class AlarmsScreenTest {
         days = setOf(DayOfWeek.MONDAY),
         label = "Sport",
         isEnabled = false,
+    )
+
+    /** Off, and without any default choice. Its sound is not among those of the phone. */
+    private val bellsAlarm = Alarm(
+        id = 3,
+        time = LocalTime.of(7, 20),
+        days = setOf(DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
+        label = "Sport",
+        isEnabled = false,
+        sound = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells"),
+        vibration = Vibration.HEARTBEAT,
     )
 
     @Test
@@ -301,12 +313,28 @@ class AlarmsScreenTest {
     }
 
     @Test
-    fun cancel_changesNothing() = assertChangesNothing {
-        button(R.string.action_cancel).performClick()
-    }
+    fun cancel_changesNothing() = assertChangesNothing(
+        open = { addButton().performClick() },
+        close = { button(R.string.action_cancel).performClick() },
+    )
 
     @Test
-    fun back_changesNothing() = assertChangesNothing { Espresso.pressBack() }
+    fun back_changesNothing() = assertChangesNothing(
+        open = { addButton().performClick() },
+        close = { Espresso.pressBack() },
+    )
+
+    @Test
+    fun cancelWhileEditing_changesNothing() = assertChangesNothing(
+        open = { card(sportAlarm).performClick() },
+        close = { button(R.string.action_cancel).performClick() },
+    )
+
+    @Test
+    fun backWhileEditing_changesNothing() = assertChangesNothing(
+        open = { card(sportAlarm).performClick() },
+        close = { Espresso.pressBack() },
+    )
 
     @Test
     fun windowOpenedAgainAfterCancel_startsFromTheDefaults() {
@@ -331,15 +359,7 @@ class AlarmsScreenTest {
         var now = LocalTime.NOON
         val viewModel = viewModelWithAlarms()
         val restorationTester = StateRestorationTester(composeRule)
-        restorationTester.setContent {
-            FonkyWatchTheme {
-                AlarmsScreen(
-                    viewModel = viewModel,
-                    getCurrentTime = { now },
-                    samplePlayer = FakeSoundSamplePlayer(),
-                )
-            }
-        }
+        restorationTester.setContent { Screen(viewModel, getCurrentTime = { now }) }
         addButton().performClick()
         windowDay(R.string.day_friday).performScrollTo().performClick()
 
@@ -356,22 +376,166 @@ class AlarmsScreenTest {
         }
     }
 
-    /** Opens the window, types a new label and closes it with [close]. */
-    private fun assertChangesNothing(close: () -> Unit) {
+    @Test
+    fun tapOnAnAlarm_opensItsChoices_andAcceptWithoutChangesOnlySwitchesItOn() {
+        val viewModel = setScreenWithAlarms(alarms = listOf(sportAlarm, workAlarm, bellsAlarm))
+
+        card(bellsAlarm).performClick()
+
+        windowTitle(R.string.alarm_edit_title).assertIsDisplayed()
+        windowTitle().assertDoesNotExist()
+        assertWindowDays(DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY)
+        labelField().assert(hasText("Sport"))
+        button(R.string.alarm_sound).assert(hasText("Bells"))
+        button(R.string.alarm_vibration).assert(hasText(text(R.string.alarm_vibration_heartbeat)))
+
+        button(R.string.action_accept).performClick()
+
+        assertNoWindow()
+        assertAlarms(viewModel, bellsAlarm.copy(isEnabled = true), workAlarm, sportAlarm)
+        composeRule.onAllNodes(isToggleable())[0].assertIsOn()
+    }
+
+    @Test
+    fun acceptWithChanges_updatesTheSameAlarm_movesItAndSwitchesItOn() {
+        val viewModel = setScreenWithAlarms(alarms = listOf(sportAlarm, workAlarm, bellsAlarm))
+
+        card(bellsAlarm).performClick()
+        windowDay(R.string.day_wednesday).performScrollTo().performClick()
+        windowDay(R.string.day_sunday).performScrollTo().performClick()
+        setLabel("Gym")
+        // In the morning, so that it is the same hour in both time formats.
+        composeRule.onClockNumber(10).performScrollTo().performClick()
+        chooseOption(R.string.alarm_sound, R.string.alarm_sound_silent)
+        chooseOption(R.string.alarm_vibration, R.string.alarm_vibration_none)
+        button(R.string.action_accept).performClick()
+
+        assertNoWindow()
+        val edited = Alarm(
+            id = 3,
+            time = LocalTime.of(10, 20),
+            days = setOf(DayOfWeek.FRIDAY, DayOfWeek.SUNDAY),
+            label = "Gym",
+            isEnabled = true,
+            sound = AlarmSound.Silent,
+            vibration = Vibration.NONE,
+        )
+        assertAlarms(viewModel, workAlarm, edited, sportAlarm)
+        assertShownAlarms(workAlarm, edited, sportAlarm)
+        composeRule.onAllNodes(isToggleable())[1].assertIsOn()
+        chip("Gym").assertExists()
+    }
+
+    @Test
+    fun switch_isApartFromTheCard_andOpensNoWindow() {
+        val viewModel = setScreenWithAlarms()
+        val card = card(workAlarm).assert(!isToggleable()).fetchSemanticsNode()
+        assertEquals(text(R.string.alarm_edit_title), card.config[SemanticsActions.OnClick].label)
+
+        composeRule.onAllNodes(isToggleable())[0].performClick().assertIsOff()
+
+        assertNoWindow()
+        assertAlarms(viewModel, workAlarm.copy(isEnabled = false), sportAlarm)
+    }
+
+    @Test
+    fun editWindow_survivesRecreation_andUpdatesTheSameAlarm() {
+        val viewModel = viewModelWithAlarms(listOf(sportAlarm, workAlarm, bellsAlarm))
+        val restorationTester = StateRestorationTester(composeRule)
+        restorationTester.setContent { Screen(viewModel, getCurrentTime = { LocalTime.NOON }) }
+        card(bellsAlarm).performClick()
+        windowDay(R.string.day_sunday).performScrollTo().performClick()
+        setLabel("Gym")
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        windowTitle(R.string.alarm_edit_title).assertIsDisplayed()
+        assertWindowDays(DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY, DayOfWeek.SUNDAY)
+        labelField().assert(hasText("Gym"))
+        button(R.string.action_accept).performClick()
+        val edited = bellsAlarm.copy(
+            days = bellsAlarm.days + DayOfWeek.SUNDAY,
+            label = "Gym",
+            isEnabled = true,
+        )
+        assertAlarms(viewModel, edited, workAlarm, sportAlarm)
+    }
+
+    @Test
+    fun afterCancellingAnEdit_eachWindowStartsWithItsOwnChoices() {
+        val viewModel = setScreenWithAlarms(alarms = listOf(sportAlarm, workAlarm, bellsAlarm))
+        card(bellsAlarm).performClick()
+        windowDay(R.string.day_sunday).performScrollTo().performClick()
+        setLabel("Gym")
+        button(R.string.action_cancel).performClick()
+
+        card(workAlarm).performClick()
+        windowTitle(R.string.alarm_edit_title).assertIsDisplayed()
+        assertWindowDays(DayOfWeek.MONDAY, DayOfWeek.TUESDAY)
+        labelField().assert(hasText("Work"))
+        button(R.string.alarm_sound).assert(hasText(text(R.string.alarm_sound_phone)))
+        button(R.string.action_cancel).performClick()
+
+        addButton().performClick()
+        windowTitle().assertIsDisplayed()
+        button(R.string.action_accept).performClick()
+        val added = Alarm(
+            id = 4,
+            time = LocalTime.NOON,
+            days = emptySet(),
+            label = null,
+            isEnabled = true,
+        )
+        assertAlarms(viewModel, bellsAlarm, workAlarm, added, sportAlarm)
+    }
+
+    @Test
+    fun twoQuickTapsOnAccept_saveOnlyOnce() {
+        val viewModel = setScreenWithAlarms()
+        val added = Alarm(
+            id = 3,
+            time = LocalTime.NOON,
+            days = emptySet(),
+            label = null,
+            isEnabled = true,
+        )
+
+        addButton().performClick()
+        acceptTwiceInOneFrame()
+        assertAlarms(viewModel, workAlarm, added, sportAlarm)
+
+        card(sportAlarm).performClick()
+        acceptTwiceInOneFrame()
+        assertAlarms(viewModel, workAlarm, added, sportAlarm.copy(isEnabled = true))
+    }
+
+    /** Opens a window with [open], changes a day and the label and closes it with [close]. */
+    private fun assertChangesNothing(open: () -> Unit, close: () -> Unit) {
         val viewModel = setScreenWithAlarms()
         val stateBefore = composeRule.runOnIdle { viewModel.uiState.value }
-        addButton().performClick()
+        open()
         windowDay(R.string.day_monday).performScrollTo().performClick()
-        // Without focus, because Back would only close the keyboard.
-        labelField().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Gym")) }
+        setLabel("Gym")
         labelField().assert(hasText("Gym"))
 
         close()
 
-        windowTitle().assertDoesNotExist()
+        assertNoWindow()
         assertShownAlarms(workAlarm, sportAlarm)
         chip("Gym").assertDoesNotExist()
         composeRule.runOnIdle { assertEquals(stateBefore, viewModel.uiState.value) }
+    }
+
+    /** Without focus, because Back would only close the keyboard. */
+    private fun setLabel(label: String) {
+        labelField().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(label)) }
+    }
+
+    /** `performClick` would let the window close before the second tap. */
+    private fun acceptTwiceInOneFrame() {
+        val accept = button(R.string.action_accept).fetchSemanticsNode()
+            .config[SemanticsActions.OnClick].action
+        composeRule.runOnUiThread { repeat(2) { requireNotNull(accept)() } }
     }
 
     private fun chooseOption(@StringRes list: Int, @StringRes option: Int) {
@@ -380,28 +544,30 @@ class AlarmsScreenTest {
         button(R.string.action_close).performClick()
     }
 
-    private fun viewModelWithAlarms() = AlarmsViewModel(
-        InMemoryAlarmRepository(
-            alarms = listOf(sportAlarm, workAlarm),
-            labels = listOf("Work", "Sport"),
-        ),
-        NoSounds,
-    )
+    private fun viewModelWithAlarms(alarms: List<Alarm> = listOf(sportAlarm, workAlarm)) =
+        AlarmsViewModel(
+            InMemoryAlarmRepository(alarms = alarms, labels = listOf("Work", "Sport")),
+            NoSounds,
+        )
 
-    /** The whole screen, with [workAlarm] at 8:30 and [sportAlarm] at 18:00. */
+    @Composable
+    private fun Screen(viewModel: AlarmsViewModel, getCurrentTime: () -> LocalTime) {
+        FonkyWatchTheme {
+            AlarmsScreen(
+                viewModel = viewModel,
+                getCurrentTime = getCurrentTime,
+                samplePlayer = FakeSoundSamplePlayer(),
+            )
+        }
+    }
+
+    /** The whole screen, by default with [workAlarm] at 8:30 and [sportAlarm] at 18:00. */
     private fun setScreenWithAlarms(
+        alarms: List<Alarm> = listOf(sportAlarm, workAlarm),
         getCurrentTime: () -> LocalTime = { LocalTime.NOON },
     ): AlarmsViewModel {
-        val viewModel = viewModelWithAlarms()
-        composeRule.setContent {
-            FonkyWatchTheme {
-                AlarmsScreen(
-                    viewModel = viewModel,
-                    getCurrentTime = getCurrentTime,
-                    samplePlayer = FakeSoundSamplePlayer(),
-                )
-            }
-        }
+        val viewModel = viewModelWithAlarms(alarms)
+        composeRule.setContent { Screen(viewModel, getCurrentTime) }
         return viewModel
     }
 
@@ -409,6 +575,7 @@ class AlarmsScreenTest {
         uiState: AlarmsUiState,
         modifier: Modifier = Modifier,
         onAlarmEnabledChange: (Long, Boolean) -> Unit = { _, _ -> },
+        onAlarmClick: (Alarm) -> Unit = {},
         onAddAlarm: () -> Unit = {},
     ) = composeRule.setContent {
         FonkyWatchTheme {
@@ -419,6 +586,7 @@ class AlarmsScreenTest {
                 onDayClick = {},
                 onLabelClick = {},
                 onAlarmEnabledChange = onAlarmEnabledChange,
+                onAlarmClick = onAlarmClick,
                 onAddAlarm = onAddAlarm,
                 modifier = modifier,
             )
@@ -434,15 +602,35 @@ class AlarmsScreenTest {
 
     /** Checks the shown alarms and their order through their switches, which name the time. */
     private fun assertShownAlarms(vararg alarms: Alarm) {
-        val is24Hour = DateFormat.is24HourFormat(context)
-        val locale = context.resources.configuration.locales[0]
         val switches = composeRule.onAllNodes(isToggleable())
         switches.assertCountEquals(alarms.size)
         alarms.forEachIndexed { index, alarm ->
-            val time = alarmTimeText(alarm.time, is24Hour, locale)
-            switches[index].assertContentDescriptionEquals(switchDescription(time))
+            switches[index].assertContentDescriptionEquals(switchDescription(timeText(alarm)))
         }
     }
+
+    /** Checks every alarm of [viewModel], in the order of the screen. */
+    private fun assertAlarms(viewModel: AlarmsViewModel, vararg expected: Alarm) {
+        composeRule.runOnIdle { assertEquals(expected.toList(), viewModel.uiState.value.alarms) }
+    }
+
+    private fun assertWindowDays(vararg selected: DayOfWeek) {
+        DayOfWeek.entries.forEach { day ->
+            windowDay(day.nameRes).run { if (day in selected) assertIsOn() else assertIsOff() }
+        }
+    }
+
+    private fun assertNoWindow() = composeRule.onNode(isDialog()).assertDoesNotExist()
+
+    private fun timeText(alarm: Alarm): String = alarmTimeText(
+        time = alarm.time,
+        is24Hour = DateFormat.is24HourFormat(context),
+        locale = context.resources.configuration.locales[0],
+    )
+
+    /** The whole card, which includes its texts but not its switch. */
+    private fun card(alarm: Alarm) =
+        composeRule.onNode(hasText(timeText(alarm)) and hasClickAction())
 
     private fun addButton() = composeRule.onNodeWithContentDescription(text(R.string.alarms_add))
 
@@ -459,7 +647,8 @@ class AlarmsScreenTest {
         hasContentDescription(text(name)) and hasAnyAncestor(isDialog()),
     )
 
-    private fun windowTitle() = composeRule.onNodeWithText(text(R.string.alarm_create_title))
+    private fun windowTitle(@StringRes title: Int = R.string.alarm_create_title) =
+        composeRule.onNodeWithText(text(title))
 
     private fun labelField() = composeRule.onNode(hasSetTextAction())
 

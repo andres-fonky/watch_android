@@ -280,6 +280,111 @@ class AlarmsViewModelTest {
     }
 
     @Test
+    fun updateAlarm_replacesItsChoicesAndMovesItToItsNewTime() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+
+        viewModel.updateAlarm(
+            id = 1,
+            alarm = NewAlarm(
+                time = LocalTime.of(9, 30),
+                days = setOf(DayOfWeek.FRIDAY),
+                label = "Sport",
+                sound = AlarmSound.Silent,
+                vibration = Vibration.NONE,
+            ),
+        )
+
+        assertEquals(listOf(2L, 3L, 1L, 4L), viewModel.shownIds())
+        assertEquals(
+            Alarm(
+                id = 1,
+                time = LocalTime.of(9, 30),
+                days = setOf(DayOfWeek.FRIDAY),
+                label = "Sport",
+                isEnabled = true,
+                sound = AlarmSound.Silent,
+                vibration = Vibration.NONE,
+            ),
+            viewModel.uiState.value.alarms[2],
+        )
+    }
+
+    @Test
+    fun updateAlarm_withoutChanges_enablesIt() = runTest {
+        repository.alarms.value = listOf(alarm(id = 1, hour = 7, isEnabled = false))
+        val viewModel = collectedViewModel()
+
+        viewModel.updateAlarm(id = 1, alarm = NewAlarm(LocalTime.of(7, 0)))
+
+        assertEquals(listOf(alarm(id = 1, hour = 7)), viewModel.uiState.value.alarms)
+    }
+
+    @Test
+    fun updateAlarm_clearsTheFiltersThatWouldHideIt() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Work")
+
+        viewModel.updateAlarm(
+            id = 1,
+            alarm = NewAlarm(LocalTime.of(7, 0), setOf(DayOfWeek.SUNDAY), label = "Sport"),
+        )
+
+        assertNull(viewModel.uiState.value.selectedDay)
+        assertNull(viewModel.uiState.value.selectedLabel)
+        assertEquals(listOf(1L, 2L, 3L, 4L), viewModel.shownIds())
+    }
+
+    @Test
+    fun updateAlarm_clearsOnlyTheFilterThatHidesIt() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Work")
+
+        viewModel.updateAlarm(
+            id = 1,
+            alarm = NewAlarm(LocalTime.of(7, 0), setOf(DayOfWeek.SUNDAY), label = "Work"),
+        )
+
+        assertNull(viewModel.uiState.value.selectedDay)
+        assertEquals("Work", viewModel.uiState.value.selectedLabel)
+        assertEquals(listOf(1L, 3L), viewModel.shownIds())
+    }
+
+    @Test
+    fun updateAlarm_keepsTheFiltersThatMatchIt() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Work")
+
+        viewModel.updateAlarm(
+            id = 1,
+            alarm = NewAlarm(LocalTime.of(6, 0), setOf(DayOfWeek.MONDAY), label = "WORK"),
+        )
+
+        assertEquals(DayOfWeek.MONDAY, viewModel.uiState.value.selectedDay)
+        assertEquals("Work", viewModel.uiState.value.selectedLabel)
+        assertEquals(listOf(1L), viewModel.shownIds())
+    }
+
+    @Test
+    fun updateAlarm_withUnknownId_keepsTheAlarmsAndTheFilters() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Work")
+        val before = viewModel.uiState.value
+
+        viewModel.updateAlarm(id = 99, alarm = NewAlarm(LocalTime.of(6, 0), label = "Gym"))
+
+        assertEquals(before, viewModel.uiState.value)
+    }
+
+    @Test
     fun phoneSounds_areLoadedInOrderWithoutRepeatedUris() = runTest {
         val bells = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells")
         val birds = AlarmSound.Custom(uri = "content://sounds/2", name = "Birds")
@@ -345,9 +450,24 @@ private class FakeAlarmRepository : AlarmRepository {
     override fun getLabelsStream(): Flow<List<String>> = labels
 
     override suspend fun addAlarm(alarm: NewAlarm): Alarm {
+        val added = store(alarms.value.orEmpty().maxOfOrNull { it.id }?.plus(1) ?: 1, alarm)
+        alarms.update { it.orEmpty() + added }
+        return added
+    }
+
+    override suspend fun updateAlarm(id: Long, alarm: NewAlarm): Alarm? {
+        if (alarms.value.orEmpty().none { it.id == id }) return null
+        val updated = store(id, alarm)
+        alarms.update { alarms -> alarms?.map { if (it.id == id) updated else it } }
+        return updated
+    }
+
+    /** The alarm to store for [alarm]. Adds its label if it is new. */
+    private fun store(id: Long, alarm: NewAlarm): Alarm {
         val label = alarm.label?.let { labels.value.findLabel(it) ?: it }
-        val added = Alarm(
-            id = alarms.value.orEmpty().maxOfOrNull { it.id }?.plus(1) ?: 1,
+        if (label != null && label !in labels.value) labels.update { it + label }
+        return Alarm(
+            id = id,
             time = alarm.time,
             days = alarm.days,
             label = label,
@@ -355,9 +475,6 @@ private class FakeAlarmRepository : AlarmRepository {
             sound = alarm.sound,
             vibration = alarm.vibration,
         )
-        if (label != null && label !in labels.value) labels.update { it + label }
-        alarms.update { it.orEmpty() + added }
-        return added
     }
 
     override suspend fun setEnabled(id: Long, enabled: Boolean) {

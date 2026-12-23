@@ -30,6 +30,9 @@ class InMemoryAlarmRepository(
     override suspend fun addAlarm(alarm: NewAlarm): Alarm =
         state.updateAndGet { it.plus(alarm) }.alarms.last()
 
+    override suspend fun updateAlarm(id: Long, alarm: NewAlarm): Alarm? =
+        state.updateAndGet { it.replace(id, alarm) }.alarms.find { it.id == id }
+
     override suspend fun setEnabled(id: Long, enabled: Boolean) {
         state.update { state ->
             state.copy(
@@ -44,22 +47,36 @@ class InMemoryAlarmRepository(
 
         /** This state with [alarm] as its last alarm. */
         fun plus(alarm: NewAlarm): State {
-            val cleaned = alarm.label?.let(::cleanLabel)
-            val existing = cleaned?.let(labels::findLabel)
-            val stored = Alarm(
-                id = (alarms.maxOfOrNull { it.id } ?: 0) + 1,
-                time = alarm.time,
-                days = alarm.days,
-                label = existing ?: cleaned,
-                isEnabled = true,
-                sound = alarm.sound,
-                vibration = alarm.vibration,
-            )
+            val stored = alarm.toStored(id = (alarms.maxOfOrNull { it.id } ?: 0) + 1)
+            return State(alarms = alarms + stored, labels = labelsWith(stored.label))
+        }
+
+        /** This state with [alarm] in the place of the alarm with this [id], if there is one. */
+        fun replace(id: Long, alarm: NewAlarm): State {
+            if (alarms.none { it.id == id }) return this
+            val stored = alarm.toStored(id)
             return State(
-                alarms = alarms + stored,
-                labels = if (cleaned != null && existing == null) labels + cleaned else labels,
+                alarms = alarms.map { if (it.id == id) stored else it },
+                labels = labelsWith(stored.label),
             )
         }
+
+        /** This draft as an enabled alarm. An existing label is reused as it is written. */
+        private fun NewAlarm.toStored(id: Long): Alarm {
+            val cleaned = label?.let(::cleanLabel)
+            return Alarm(
+                id = id,
+                time = time,
+                days = days,
+                label = cleaned?.let(labels::findLabel) ?: cleaned,
+                isEnabled = true,
+                sound = sound,
+                vibration = vibration,
+            )
+        }
+
+        private fun labelsWith(label: String?): List<String> =
+            if (label == null || label in labels) labels else labels + label
     }
 }
 

@@ -477,16 +477,7 @@ class AlarmEditorDialogTest {
         return composeRule.onNode(hasText(format.format(number)) and hasClickAction())
     }
 
-    /** A number around the clock. Only its description, such as "18 hours", identifies it. */
-    private fun clockNumber(number: Int): SemanticsNodeInteraction {
-        val hasNumber = SemanticsMatcher("describes the number $number") { node ->
-            node.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }
-                .any { it.filter(Char::isDigit).toIntOrNull() == number }
-        }
-        // The hour and the minute above the clock do have a role.
-        val hasNoRole = SemanticsMatcher.keyNotDefined(SemanticsProperties.Role)
-        return composeRule.onNode(hasNumber and isSelectable() and hasNoRole)
-    }
+    private fun clockNumber(number: Int) = composeRule.onClockNumber(number)
 
     /** The PM button, which some languages write as "p. m.". */
     private fun afternoon() = composeRule.onNode(
