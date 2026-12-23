@@ -29,7 +29,13 @@ Open the folder in Android Studio, let Gradle sync, and run the `app` configurat
 | `./gradlew connectedDebugAndroidTest` | Runs the tests that need a device or emulator |
 | `./gradlew lintDebug` | Runs Android Lint |
 
-On Windows, use `gradlew.bat`. If macOS or Linux answers "permission denied", run `chmod +x gradlew` first.
+On Windows, use `gradlew.bat`.
+
+### Automatic checks
+
+GitHub Actions builds the debug APK and runs the unit tests and Lint on every pull request and every change to `main`. The steps are in `.github/workflows/android.yml`. If one fails, the pull request shows a failed check.
+
+To download the APK, open the run in the repository's **Actions** tab and look under **Artifacts**. The tests that need a device or emulator do not run there.
 
 ## Workflow
 
