@@ -6,6 +6,7 @@ import android.graphics.drawable.ColorDrawable
 import android.view.ContextThemeWrapper
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
@@ -29,36 +30,66 @@ class FonkyWatchThemeTest {
     private val darkPhone = phoneContext(Configuration.UI_MODE_NIGHT_YES)
 
     @Test
-    fun colors_areTheSameInLightAndDarkMode() {
+    fun withoutAForcedStyle_followsThePhone() {
+        val schemes = schemesOn(lightPhone, darkPhone) { content -> FonkyWatchTheme(content = content) }
+
+        assertScheme(LightColorScheme, schemes[0])
+        assertScheme(DarkColorScheme, schemes[1])
+    }
+
+    @Test
+    fun forcedLight_isLightOnEveryPhone() {
+        val schemes = schemesOn(lightPhone, darkPhone) { content ->
+            FonkyWatchTheme(isDark = false, content = content)
+        }
+
+        schemes.forEach { assertScheme(LightColorScheme, it) }
+    }
+
+    @Test
+    fun forcedDark_isDarkOnEveryPhone() {
+        val schemes = schemesOn(lightPhone, darkPhone) { content ->
+            FonkyWatchTheme(isDark = true, content = content)
+        }
+
+        schemes.forEach { assertScheme(DarkColorScheme, it) }
+    }
+
+    @Test
+    fun windowBackground_isTheThemeBackgroundOfThePhonesMode() {
+        assertEquals(LightColorScheme.background.toArgb(), windowBackground(lightPhone))
+        assertEquals(DarkColorScheme.background.toArgb(), windowBackground(darkPhone))
+    }
+
+    /** The colours that [theme] gives on each of the [phones], in the same order. */
+    private fun schemesOn(
+        vararg phones: Context,
+        theme: @Composable (content: @Composable () -> Unit) -> Unit,
+    ): List<ColorScheme> {
         val schemes = mutableMapOf<Context, ColorScheme>()
         composeRule.setContent {
-            listOf(lightPhone, darkPhone).forEach { phone ->
+            phones.forEach { phone ->
                 CompositionLocalProvider(
                     LocalContext provides phone,
                     LocalConfiguration provides phone.resources.configuration,
                 ) {
-                    FonkyWatchTheme { schemes[phone] = MaterialTheme.colorScheme }
+                    theme { schemes[phone] = MaterialTheme.colorScheme }
                 }
             }
         }
-
-        composeRule.runOnIdle {
-            // Compared as text because ColorScheme has no equals.
-            assertEquals(DarkColorScheme.toString(), schemes[lightPhone].toString())
-            assertEquals(DarkColorScheme.toString(), schemes[darkPhone].toString())
-        }
+        return composeRule.runOnIdle { phones.map(schemes::getValue) }
     }
 
-    @Test
-    fun windowBackground_isTheThemeBackground() {
-        listOf(lightPhone, darkPhone).forEach { phone ->
-            val attributes = ContextThemeWrapper(phone, R.style.Theme_FonkyWatch)
-                .obtainStyledAttributes(intArrayOf(android.R.attr.windowBackground))
-            val background = attributes.getDrawable(0) as ColorDrawable
-            attributes.recycle()
+    /** Compared as text because ColorScheme has no equals. */
+    private fun assertScheme(expected: ColorScheme, actual: ColorScheme) =
+        assertEquals(expected.toString(), actual.toString())
 
-            assertEquals(DarkColorScheme.background.toArgb(), background.color)
-        }
+    private fun windowBackground(phone: Context): Int {
+        val attributes = ContextThemeWrapper(phone, R.style.Theme_FonkyWatch)
+            .obtainStyledAttributes(intArrayOf(android.R.attr.windowBackground))
+        val background = attributes.getDrawable(0) as ColorDrawable
+        attributes.recycle()
+        return background.color
     }
 
     private fun phoneContext(nightMode: Int): Context {

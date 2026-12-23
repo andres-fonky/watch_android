@@ -125,7 +125,7 @@ class AlarmsScreenTest {
     @Test
     @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
     fun addButton_isGreen() {
-        setScreen(AlarmsUiState(isLoading = false))
+        setScreen(AlarmsUiState(isLoading = false), isDark = true)
 
         addButton().assertFillColor(DarkColorScheme.primary)
     }
@@ -670,8 +670,9 @@ class AlarmsScreenTest {
         onAlarmEnabledChange: (Long, Boolean) -> Unit = { _, _ -> },
         onAlarmClick: (Alarm) -> Unit = {},
         onAddAlarm: () -> Unit = {},
+        isDark: Boolean = false,
     ) = composeRule.setContent {
-        FonkyWatchTheme {
+        FonkyWatchTheme(isDark = isDark) {
             AlarmsScreen(
                 uiState = uiState,
                 is24Hour = true,

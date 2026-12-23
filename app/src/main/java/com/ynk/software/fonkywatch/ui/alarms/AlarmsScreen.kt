@@ -1,5 +1,6 @@
 package com.ynk.software.fonkywatch.ui.alarms
 
+import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -307,6 +308,7 @@ private fun AlarmsScreenPreview(uiState: AlarmsUiState, is24Hour: Boolean = true
 }
 
 @Preview(name = "Spanish", locale = "es")
+@Preview(name = "Dark", locale = "es", uiMode = UI_MODE_NIGHT_YES)
 @Preview(name = "Large text", locale = "es", widthDp = 320, fontScale = 2f)
 @Composable
 private fun AlarmsPreview() {

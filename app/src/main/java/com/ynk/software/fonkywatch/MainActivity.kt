@@ -1,24 +1,83 @@
 package com.ynk.software.fonkywatch
 
+import android.app.UiModeManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.core.graphics.drawable.toDrawable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ynk.software.fonkywatch.data.AppStyle
+import com.ynk.software.fonkywatch.ui.AppViewModel
 import com.ynk.software.fonkywatch.ui.FonkyWatchApp
+import com.ynk.software.fonkywatch.ui.isDark
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 
 class MainActivity : ComponentActivity() {
+
+    private val viewModel: AppViewModel by viewModels { AppViewModel.Factory }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The app is always dark, so the icons of the bars must be light also in the phone's light mode.
-        val barStyle = SystemBarStyle.dark(Color.TRANSPARENT)
-        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+        // Follows the phone until the style is known.
+        enableEdgeToEdge()
         setContent {
-            FonkyWatchTheme {
-                FonkyWatchApp()
-            }
+            val style by viewModel.style.collectAsStateWithLifecycle()
+            // Nothing is shown until the style is known, or the wrong colours would flash.
+            style?.let { StyledApp(it) }
         }
+    }
+
+    @Composable
+    private fun StyledApp(style: AppStyle) {
+        val isDark = style.isDark(isPhoneDark = isSystemInDarkTheme())
+        LaunchedEffect(style) { matchNextStartupWindow(style) }
+        FonkyWatchTheme(isDark = isDark) {
+            val background = MaterialTheme.colorScheme.background.toArgb()
+            // After any configuration change, enableEdgeToEdge applies the style of its first call
+            // again. So the configuration is a key, to replace that style once more.
+            LaunchedEffect(isDark, LocalConfiguration.current) { setWindowColors(isDark, background) }
+            FonkyWatchApp()
+        }
+    }
+
+    /** The activity handles uiMode changes, so the system does not load the window's colours again. */
+    private fun setWindowColors(isDark: Boolean, background: Int) {
+        val barStyle = if (isDark) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, NAVIGATION_BAR_SCRIM)
+        }
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+        window.setBackgroundDrawable(background.toDrawable())
+    }
+
+    /** Tells the system the style, for the window that it shows while the app opens. */
+    private fun matchNextStartupWindow(style: AppStyle) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            when (style) {
+                // For an app, unlike for the phone, this removes its own mode: it follows the phone.
+                AppStyle.PHONE -> UiModeManager.MODE_NIGHT_AUTO
+                AppStyle.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                AppStyle.DARK -> UiModeManager.MODE_NIGHT_YES
+            },
+        )
+    }
+
+    private companion object {
+        /** Below API 26 the icons of the navigation bar are always light, so they need a dark bar. */
+        val NAVIGATION_BAR_SCRIM = Color.argb(0x80, 0x1B, 0x1B, 0x1B)
     }
 }

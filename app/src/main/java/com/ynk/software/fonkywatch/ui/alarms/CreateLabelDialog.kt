@@ -1,5 +1,6 @@
 package com.ynk.software.fonkywatch.ui.alarms
 
+import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -98,6 +99,7 @@ private fun CreateLabelEmptyPreview() {
 }
 
 @Preview(name = "Repeated name", locale = "es")
+@Preview(name = "Dark", locale = "es", uiMode = UI_MODE_NIGHT_YES)
 @Preview(name = "Large text", locale = "es", widthDp = 304, fontScale = 2f)
 @Composable
 private fun CreateLabelRepeatedPreview() {
