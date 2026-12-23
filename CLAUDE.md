@@ -18,8 +18,8 @@ Follow the code practices in `README.md`. Tasks are on Trello: https://trello.co
 
 The main conversation does this, before any other work:
 
-1. Move the task's Trello card to "En proceso".
-2. Check every other card in "En proceso". If its pull request is merged on GitHub, move the card to "Hecho". If the pull request is open, was closed without merging or does not exist, leave the card where it is.
+1. Move the task's Trello card to "Doing".
+2. Check every other card in "Doing". If its pull request is merged on GitHub, move the card to "Done". If the pull request is open, was closed without merging or does not exist, leave the card where it is.
 
 If there are no Trello tools, tell andres which cards to move.
 

@@ -48,7 +48,7 @@ To download the APK, open the run in the repository's **Actions** tab and look u
 
 ### From card to merge
 
-1. Pick a Trello card and check the cards it depends on. Before starting, move it to **En proceso**, and move any other card there whose pull request is merged to **Hecho**. Claude does this at the start of every task.
+1. Pick a Trello card and check the cards it depends on. Before starting, move it to **Doing**, and move any other card there whose pull request is merged to **Done**. Claude does this at the start of every task.
 2. Create a branch from an up-to-date `main`. Name it `feature/<card number>-<short-name>`, using the number in the card's URL:
 
    ```bash
