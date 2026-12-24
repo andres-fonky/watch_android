@@ -9,6 +9,7 @@ import com.ynk.software.fonkywatch.data.AppStyle
 import com.ynk.software.fonkywatch.data.LanguageRepository
 import com.ynk.software.fonkywatch.data.SettingsRepository
 import com.ynk.software.fonkywatch.data.StartScreen
+import com.ynk.software.fonkywatch.data.UpcomingNotice
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,6 +37,7 @@ class SettingsViewModelTest {
     private val settings = FakeSettingsRepository()
     private val languages = FakeLanguageRepository()
     private val volume = FakeVolumeRepository()
+    private val appliedNotices = mutableListOf<UpcomingNotice>()
 
     @Before
     fun setMainDispatcher() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -98,7 +100,28 @@ class SettingsViewModelTest {
         assertEquals(AppSettings(), viewModel.uiState.value.settings)
     }
 
-    private fun viewModel() = SettingsViewModel(settings, languages, volume, NoSounds)
+    @Test
+    fun aNewNotice_isApplied_onceItIsStored() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.setUpcomingNotice(UpcomingNotice.ONE_HOUR)
+        assertEquals(listOf(UpcomingNotice.ONE_HOUR), appliedNotices)
+
+        settings.error = IOException()
+        viewModel.setUpcomingNotice(UpcomingNotice.NONE)
+        assertEquals(listOf(UpcomingNotice.ONE_HOUR), appliedNotices)
+    }
+
+    private fun viewModel() = SettingsViewModel(
+        settingsRepository = settings,
+        languageRepository = languages,
+        volumeRepository = volume,
+        applyNotice = {
+            assertEquals(it, settings.stored.value.upcomingNotice)
+            appliedNotices += it
+        },
+        soundRepository = NoSounds,
+    )
 
     private fun TestScope.collect(viewModel: SettingsViewModel) {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {

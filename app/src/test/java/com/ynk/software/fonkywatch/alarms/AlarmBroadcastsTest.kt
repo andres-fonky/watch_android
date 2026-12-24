@@ -1,8 +1,11 @@
 package com.ynk.software.fonkywatch.alarms
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlarmManager
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -12,14 +15,18 @@ import android.os.HandlerThread
 import android.os.Looper
 import androidx.core.net.toUri
 import com.ynk.software.fonkywatch.MainActivity
+import com.ynk.software.fonkywatch.data.DataStoreSettingsRepository
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.PhoneAlarmScheduler
 import com.ynk.software.fonkywatch.data.RoomAlarmRepository
+import com.ynk.software.fonkywatch.data.UpcomingNotice
 import com.ynk.software.fonkywatch.data.database.AlarmEntity
 import com.ynk.software.fonkywatch.data.database.FonkyWatchDatabase
 import com.ynk.software.fonkywatch.data.database.StoredSoundType
 import com.ynk.software.fonkywatch.data.database.toEntity
+import com.ynk.software.fonkywatch.data.settingsDataStore
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -34,6 +41,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -55,8 +63,10 @@ class AlarmBroadcastsTest {
 
     private val context: Application = RuntimeEnvironment.getApplication()
     private val alarmManager = shadowOf(context.getSystemService(AlarmManager::class.java))
+    private val notifications = context.getSystemService(NotificationManager::class.java)
     private val phoneZone = TimeZone.getDefault()
     private lateinit var database: FonkyWatchDatabase
+    private var noticeLead: Duration? = null
 
     /** The minute that has just started, so an alarm for it is due and less than a minute late. */
     private lateinit var due: ZonedDateTime
@@ -225,9 +235,96 @@ class AlarmBroadcastsTest {
         }
     }
 
+    @Test
+    fun notice_announcesTheAlarm_andItsButtonSkipsIt() = runBlocking<Unit> {
+        setNotice(UpcomingNotice.THIRTY_MINUTES)
+        // The notice was due less than a minute ago.
+        val dueAt = due.plusMinutes(30)
+        val alarm = NewAlarm(dueAt.toLocalTime(), days = setOf(dueAt.dayOfWeek), label = "Gym")
+        val id = repositoryAt(due.minusMinutes(1)).addAlarm(alarm).id
+
+        sendAndAwaitEnd(alarmManager.scheduledAlarms.minBy { it.triggerAtMs }.intent())
+        val notification = notifications.activeNotifications.single().notification
+        val text = notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertTrue(text, text.endsWith(" · Gym"))
+        assertEquals(
+            NotificationManager.IMPORTANCE_LOW,
+            notifications.getNotificationChannel(notification.channelId).importance,
+        )
+
+        // Opening the app schedules the alarms again, and the notification stays.
+        RoomAlarmRepository.create(context).rescheduleAll()
+        assertEquals(1, notifications.activeNotifications.size)
+
+        sendAndAwaitEnd(shadowOf(notification.actions.single().actionIntent).savedIntent)
+        val nextWeek = dueAt.plusWeeks(1).toInstant().toEpochMilli()
+        assertEquals(nextWeek, stored(id)?.nextRingAt)
+        assertEquals(listOf(nextWeek), scheduledTimes())
+        assertEquals(0, notifications.activeNotifications.size)
+    }
+
+    @Test
+    fun notification_goesAwayWhenItsAlarmChanges() = runBlocking<Unit> {
+        setNotice(UpcomingNotice.ONE_HOUR)
+        val dueAt = due.plusMinutes(30)
+        val alarm = NewAlarm(dueAt.toLocalTime())
+        val repository = RoomAlarmRepository.create(context)
+        val changes: List<suspend (Long) -> Unit> = listOf(
+            { id -> repository.updateAlarm(id, alarm.copy(time = alarm.time.plusMinutes(5))) },
+            { id -> repository.setEnabled(id, enabled = false) },
+            { id -> repository.deleteAlarm(id) },
+        )
+
+        changes.forEach { change ->
+            val id = repository.addAlarm(alarm).id
+            val notice =
+                AlarmNoticeReceiver.noticeIntent(context, id, dueAt.toInstant().toEpochMilli())
+            sendAndAwaitEnd(notice)
+            assertEquals(1, notifications.activeNotifications.size)
+
+            change(id)
+
+            assertEquals(0, notifications.activeNotifications.size)
+        }
+    }
+
+    @Test
+    fun turningOffOnlyTheseNotifications_isNoticed() = runBlocking<Unit> {
+        setNotice(UpcomingNotice.ONE_HOUR)
+        val notifier = UpcomingAlarmNotifier(context)
+        assertTrue(notifier.isAllowed())
+        val dueAt = due.plusMinutes(30)
+        val id = RoomAlarmRepository.create(context).addAlarm(NewAlarm(dueAt.toLocalTime())).id
+        sendAndAwaitEnd(
+            AlarmNoticeReceiver.noticeIntent(context, id, dueAt.toInstant().toEpochMilli()),
+        )
+        val channel = notifications.notificationChannels.single()
+
+        notifier.dismissAll()
+        assertEquals(0, notifications.activeNotifications.size)
+
+        channel.importance = NotificationManager.IMPORTANCE_NONE
+        assertFalse(notifier.isAllowed())
+    }
+
+    private suspend fun setNotice(notice: UpcomingNotice) {
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        noticeLead = notice.lead
+        DataStoreSettingsRepository(context.settingsDataStore)
+            .updateSettings { copy(upcomingNotice = notice) }
+    }
+
+    private fun ShadowAlarmManager.ScheduledAlarm.intent(): Intent =
+        shadowOf(requireNotNull(operation)).savedIntent
+
     /** With the clock at [now], but with the same database and alarms as the receivers. */
     private fun repositoryAt(now: ZonedDateTime) =
-        RoomAlarmRepository(database, PhoneAlarmScheduler(context)) { now }
+        RoomAlarmRepository(
+            database = database,
+            scheduler = PhoneAlarmScheduler(context),
+            getNoticeLead = { noticeLead },
+            now = { now },
+        )
 
     private suspend fun addAlarmDueNow(days: Set<DayOfWeek> = emptySet()): Long =
         repositoryAt(due.minusMinutes(1)).addAlarm(NewAlarm(due.toLocalTime(), days)).id

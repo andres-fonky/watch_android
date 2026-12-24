@@ -11,11 +11,13 @@ import com.ynk.software.fonkywatch.data.database.with
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -26,11 +28,13 @@ import kotlinx.coroutines.withContext
  * the screens and the receivers never mix. If storing fails after all, [onAlarmFired] ignores what
  * was scheduled, because its due time is not the stored one, and schedules the stored one again.
  *
+ * @property getNoticeLead how long before an alarm to announce it, or null to not announce it.
  * @property now the current time in the phone's current time zone.
  */
 class RoomAlarmRepository(
     private val database: FonkyWatchDatabase,
     private val scheduler: AlarmScheduler,
+    private val getNoticeLead: suspend () -> Duration? = { null },
     private val now: () -> ZonedDateTime = { ZonedDateTime.now() },
 ) : AlarmRepository {
 
@@ -51,7 +55,7 @@ class RoomAlarmRepository(
         val nextRingAt = nextRingAt(alarm.time, alarm.days)
         val entity = alarm.toEntity(id = 0, labelId = label?.id).copy(nextRingAt = nextRingAt)
         val id = alarmDao.insert(entity)
-        scheduler.schedule(id, nextRingAt)
+        schedule(id, nextRingAt)
         AlarmWithLabel(entity.copy(id = id), label?.name).toAlarm()
     }
 
@@ -62,12 +66,14 @@ class RoomAlarmRepository(
         val nextRingAt = nextRingAt(alarm.time, alarm.days)
         val entity = alarm.toEntity(id, labelId = label?.id).copy(nextRingAt = nextRingAt)
         alarmDao.update(entity)
-        scheduler.schedule(id, nextRingAt)
+        schedule(id, nextRingAt)
         AlarmWithLabel(entity, label?.name).toAlarm()
     }
 
     override suspend fun setEnabled(id: Long, enabled: Boolean) = write {
         val alarm = alarmDao.getAlarm(id)?.toAlarm() ?: return@write
+        // Turning an alarm off and on again undoes a skip.
+        alarmDao.setSkippedDate(id, null)
         setNextRing(id, if (enabled) nextRingAt(alarm.time, alarm.days) else null)
     }
 
@@ -88,14 +94,14 @@ class RoomAlarmRepository(
         val stored = alarmDao.getAlarm(id) ?: return@write null
         if (!stored.alarm.isEnabled) return@write null
         if (stored.alarm.nextRingAt != dueAt) {
-            stored.alarm.nextRingAt?.let { scheduler.schedule(id, it) }
+            stored.alarm.nextRingAt?.let { schedule(id, it) }
             return@write null
         }
         val now = now()
         val lateBy = now.toInstant().toEpochMilli() - dueAt
         if (lateBy < -MAX_EARLY_MILLIS) {
             // Android sent the previous ring just as the alarm changed, already with the new time.
-            scheduler.schedule(id, dueAt)
+            schedule(id, dueAt)
             return@write null
         }
         val alarm = stored.toAlarm()
@@ -103,9 +109,42 @@ class RoomAlarmRepository(
         val after = maxOf(now, Instant.ofEpochMilli(dueAt).atZone(now.zone))
         val rings = lateBy <= MAX_LATE_MILLIS
         val isDone = rings && alarm.days.isEmpty()
-        setNextRing(id, if (isDone) null else nextRingAt(alarm.time, alarm.days, after))
+        val nextRingAt =
+            if (isDone) null else nextRingAt(alarm.time, alarm.days, after, stored.skippedDate)
+        setNextRing(id, nextRingAt)
         alarm.takeIf { rings }
     }
+
+    /**
+     * Returns the alarm to announce, or null if it changed and [dueAt], in epoch milliseconds, is no
+     * longer its due time, or if it is not ahead.
+     */
+    suspend fun onNoticeDue(id: Long, dueAt: Long): Alarm? {
+        val stored = alarmDao.getAlarm(id) ?: return null
+        val isAhead = now().toInstant().toEpochMilli() < dueAt
+        return stored.takeIf { it.isDueAt(dueAt) && isAhead && getNoticeLead() != null }?.toAlarm()
+    }
+
+    /**
+     * Skips the ring of [dueAt], in epoch milliseconds, and waits for the next chosen day. An alarm
+     * that rings only once is disabled. Does nothing if [dueAt] is no longer its due time.
+     */
+    suspend fun skipRing(id: Long, dueAt: Long) = write {
+        val stored = alarmDao.getAlarm(id)?.takeIf { it.isDueAt(dueAt) } ?: return@write
+        val alarm = stored.toAlarm()
+        if (alarm.days.isEmpty()) {
+            setNextRing(id, null)
+            return@write
+        }
+        val now = now()
+        val skipped = ringDate(alarm.time, Instant.ofEpochMilli(dueAt).atZone(now.zone))
+        // Stored, because rescheduleAll calculates the next ring again from the current time.
+        alarmDao.setSkippedDate(id, skipped.toEpochDay())
+        setNextRing(id, nextRingAt(alarm.time, alarm.days, now, skipped))
+    }
+
+    private fun AlarmWithLabel.isDueAt(dueAt: Long): Boolean =
+        alarm.isEnabled && alarm.nextRingAt == dueAt
 
     /**
      * Schedules every enabled alarm again, for the current time and time zone. Alarms that are only
@@ -125,7 +164,7 @@ class RoomAlarmRepository(
                 lateBy != null && lateBy in 0..MAX_LATE_MILLIS -> dueAt
                 lateBy != null && lateBy > 0 && alarm.days.isEmpty() && !clockChanged -> null
                 // Also when the due time is still ahead: the clock or the time zone may have changed.
-                else -> nextRingAt(alarm.time, alarm.days, now)
+                else -> nextRingAt(alarm.time, alarm.days, now, stored.skippedDate)
             }
             setNextRing(alarm.id, nextRingAt)
         }
@@ -159,7 +198,7 @@ class RoomAlarmRepository(
      */
     private suspend fun changeAlarms(labelId: Long, changes: LabelChanges) {
         val now = now()
-        val scheduling = mutableListOf<() -> Unit>()
+        val scheduling = mutableListOf<suspend () -> Unit>()
         alarmDao.getAlarmsOfLabel(labelId).forEach { stored ->
             val old = stored.alarm
             val changed = stored.copy(alarm = old.with(changes))
@@ -174,10 +213,12 @@ class RoomAlarmRepository(
                 else -> {
                     val alarm = changed.toAlarm()
                     nextRingAt(alarm.time, alarm.days, now)
-                        .also { dueAt -> scheduling += { scheduler.schedule(id, dueAt) } }
+                        .also { dueAt -> scheduling += { schedule(id, dueAt) } }
                 }
             }
-            alarmDao.update(changed.alarm.copy(nextRingAt = nextRingAt))
+            // With a new due time, the day to skip no longer counts.
+            val skippedDate = old.skippedDate.takeIf { nextRingAt == old.nextRingAt }
+            alarmDao.update(changed.alarm.copy(nextRingAt = nextRingAt, skippedDate = skippedDate))
         }
         scheduling.forEach { it() }
     }
@@ -186,12 +227,26 @@ class RoomAlarmRepository(
         time: LocalTime,
         days: Set<DayOfWeek>,
         after: ZonedDateTime = now(),
-    ): Long = nextRing(time, days, after).toInstant().toEpochMilli()
+        skippedDate: LocalDate? = null,
+    ): Long = nextRing(time, days, after, skippedDate).toInstant().toEpochMilli()
+
+    private val AlarmWithLabel.skippedDate: LocalDate?
+        get() = alarm.skippedDate?.let(LocalDate::ofEpochDay)
+
+    /**
+     * Schedules the alarm, and its notice if there is still time for it. An alarm set for sooner
+     * than that needs no notice, because the user has just set it.
+     */
+    private suspend fun schedule(id: Long, dueAt: Long) {
+        val noticeAt = getNoticeLead()?.let { lead -> dueAt - lead.toMillis() }
+            ?.takeIf { it > now().toInstant().toEpochMilli() }
+        scheduler.schedule(id, dueAt, noticeAt)
+    }
 
     /** Enables the alarm for [nextRingAt], or disables it if that is null. */
     private suspend fun setNextRing(id: Long, nextRingAt: Long?) {
         alarmDao.setEnabled(id, enabled = nextRingAt != null, nextRingAt = nextRingAt)
-        if (nextRingAt != null) scheduler.schedule(id, nextRingAt) else scheduler.cancel(id)
+        if (nextRingAt != null) schedule(id, nextRingAt) else scheduler.cancel(id)
     }
 
     /** The stored label with this [name], added if it is new. Null if [name] is null or blank. */
@@ -220,6 +275,10 @@ class RoomAlarmRepository(
         fun create(context: Context) = RoomAlarmRepository(
             database = FonkyWatchDatabase.getInstance(context),
             scheduler = PhoneAlarmScheduler(context),
+            getNoticeLead = {
+                DataStoreSettingsRepository(context.applicationContext.settingsDataStore)
+                    .getSettingsStream().first().upcomingNotice.lead
+            },
         )
     }
 }

@@ -94,4 +94,13 @@
     <string name="settings_alarm_volume_shared">Es el volumen de alarma del móvil, también para otras apps</string>
     <string name="settings_new_alarm_sound">Sonido de las alarmas nuevas</string>
     <string name="settings_new_alarm_vibration">Vibración de las alarmas nuevas</string>
+    <string name="settings_upcoming_notice">Aviso previo</string>
+    <string name="settings_upcoming_notice_none">No</string>
+    <string name="settings_upcoming_notice_30">30 minutos antes</string>
+    <string name="settings_upcoming_notice_60">1 hora antes</string>
+    <string name="settings_notifications_off">El móvil no permite las notificaciones de esta app. Pulsa para cambiarlo.</string>
+    <string name="upcoming_alarm_channel">Próximas alarmas</string>
+    <string name="upcoming_alarm_title">Próxima alarma</string>
+    <string name="upcoming_alarm_text">%1$s · %2$s</string>
+    <string name="upcoming_alarm_skip">Saltar esta alarma</string>
 </resources>

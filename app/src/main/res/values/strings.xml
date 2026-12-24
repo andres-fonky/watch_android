@@ -96,4 +96,14 @@
     <string name="settings_alarm_volume_shared">This is the phone\'s alarm volume, also for other apps</string>
     <string name="settings_new_alarm_sound">Sound of new alarms</string>
     <string name="settings_new_alarm_vibration">Vibration of new alarms</string>
+    <string name="settings_upcoming_notice">Notification before an alarm</string>
+    <string name="settings_upcoming_notice_none">None</string>
+    <string name="settings_upcoming_notice_30">30 minutes before</string>
+    <string name="settings_upcoming_notice_60">1 hour before</string>
+    <string name="settings_notifications_off">The phone does not allow notifications from this app. Tap to change it.</string>
+    <string name="upcoming_alarm_channel">Upcoming alarms</string>
+    <string name="upcoming_alarm_title">Upcoming alarm</string>
+    <!-- The time of the alarm and its label. -->
+    <string name="upcoming_alarm_text">%1$s · %2$s</string>
+    <string name="upcoming_alarm_skip">Skip this alarm</string>
 </resources>

@@ -5,6 +5,7 @@ import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.ynk.software.fonkywatch.data.database.FonkyWatchDatabase
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
@@ -30,10 +31,11 @@ class AlarmSchedulingTest {
         .setDriver(AndroidSQLiteDriver())
         .build()
     private val scheduler = FakeAlarmScheduler()
+    private var noticeLead: Duration? = null
 
     // A Wednesday.
     private var now = at("2026-07-15T06:00")
-    private val repository = RoomAlarmRepository(database, scheduler) { now }
+    private val repository = RoomAlarmRepository(database, scheduler, { noticeLead }) { now }
 
     private val once = NewAlarm(LocalTime.of(7, 0))
     private val weekly = once.copy(days = setOf(DayOfWeek.WEDNESDAY))
@@ -179,7 +181,7 @@ class AlarmSchedulingTest {
     fun firedAlarm_withAnotherDueTime_schedulesTheStoredOneAgain() = runTest {
         val id = repository.addAlarm(once).id
         // As if a change was scheduled but could not be stored.
-        scheduler.schedule(id, tomorrow)
+        scheduler.schedule(id, tomorrow, noticeAt = null)
 
         assertNull(repository.onAlarmFired(id, tomorrow))
 
@@ -306,7 +308,7 @@ class AlarmSchedulingTest {
         val id = repository.addAlarm(once.copy(label = "Gym")).id
         repository.setEnabled(id, enabled = false)
         // Only to notice a cancellation.
-        scheduler.schedule(id, tomorrow)
+        scheduler.schedule(id, tomorrow, noticeAt = null)
 
         updateGym(LabelChanges(isEnabled = false, days = weekly.days, sound = AlarmSound.Silent))
 
@@ -341,6 +343,112 @@ class AlarmSchedulingTest {
         repository.updateLabel("Gym", "Gym", LabelChanges(days = weekly.days))
 
         assertEquals(1, reads)
+    }
+
+    @Test
+    fun notice_isScheduledBeforeEachRing_onlyIfThereIsTime() = runTest {
+        noticeLead = Duration.ofMinutes(30)
+        val id = repository.addAlarm(weekly).id
+        assertEquals(mapOf(id to millis("2026-07-15T06:30")), scheduler.notices)
+
+        now = at("2026-07-15T06:30")
+        repository.rescheduleAll()
+        assertEquals(emptyMap<Long, Long>(), scheduler.notices)
+        assertScheduled(id, today)
+
+        now = at("2026-07-15T07:00")
+        repository.onAlarmFired(id, today)
+        assertEquals(mapOf(id to millis("2026-07-22T06:30")), scheduler.notices)
+
+        noticeLead = null
+        repository.rescheduleAll()
+        assertEquals(emptyMap<Long, Long>(), scheduler.notices)
+    }
+
+    @Test
+    fun notice_isOnlyForAnAlarmThatIsStillDueThen() = runTest {
+        val alarm = repository.addAlarm(weekly)
+        assertNull(repository.onNoticeDue(alarm.id, today))
+
+        noticeLead = Duration.ofHours(1)
+        assertEquals(alarm, repository.onNoticeDue(alarm.id, today))
+        assertNull(repository.onNoticeDue(alarm.id, tomorrow))
+        assertNull(repository.onNoticeDue(99, today))
+
+        now = at("2026-07-15T07:00")
+        assertNull(repository.onNoticeDue(alarm.id, today))
+
+        now = at("2026-07-15T06:00")
+        repository.setEnabled(alarm.id, enabled = false)
+        assertNull(repository.onNoticeDue(alarm.id, today))
+    }
+
+    @Test
+    fun skippedRing_staysSkipped_andOnlyThatOne() = runTest {
+        val id = repository.addAlarm(weekly).id
+
+        repository.skipRing(id, today)
+        assertScheduled(id, nextWeek)
+
+        repository.rescheduleAll()
+        assertScheduled(id, nextWeek)
+        assertNull(repository.onAlarmFired(id, today))
+
+        now = at("2026-07-22T06:00")
+        repository.rescheduleAll()
+        assertScheduled(id, nextWeek)
+        // A second tap on an old notification.
+        repository.skipRing(id, today)
+        assertScheduled(id, nextWeek)
+    }
+
+    @Test
+    fun skippedDay_staysSkipped_inAnotherZone() = runTest {
+        val daily = once.copy(days = DayOfWeek.entries.toSet())
+        val id = repository.addAlarm(daily).id
+        repository.skipRing(id, today)
+
+        val zone = ZoneId.of("America/New_York")
+        now = now.withZoneSameInstant(zone)
+        repository.rescheduleAll()
+
+        assertScheduled(id, at("2026-07-16T07:00", zone).toInstant().toEpochMilli())
+    }
+
+    @Test
+    fun skippedOneTimeAlarm_isDisabled() = runTest {
+        val id = repository.addAlarm(once).id
+
+        repository.skipRing(id, today)
+
+        assertNotScheduled(id)
+    }
+
+    @Test
+    fun skip_isUndone_byTurningTheAlarmOffAndOn_orByEditingIt() = runTest {
+        val id = repository.addAlarm(weekly).id
+        repository.skipRing(id, today)
+        repository.setEnabled(id, enabled = false)
+        repository.setEnabled(id, enabled = true)
+        assertScheduled(id, today)
+
+        repository.skipRing(id, today)
+        repository.updateAlarm(id, weekly.copy(vibration = Vibration.NONE))
+        assertScheduled(id, today)
+    }
+
+    @Test
+    fun skip_survivesAChangeOfTheSoundOfItsLabel_butNotOfItsDays() = runTest {
+        val id = repository.addAlarm(weekly.copy(label = "Gym")).id
+        repository.skipRing(id, today)
+
+        updateGym(LabelChanges(sound = AlarmSound.Silent))
+        repository.rescheduleAll()
+        assertScheduled(id, nextWeek)
+
+        updateGym(LabelChanges(days = DayOfWeek.entries.toSet()))
+        repository.rescheduleAll()
+        assertScheduled(id, today)
     }
 
     private suspend fun updateGym(changes: LabelChanges) {

@@ -58,6 +58,10 @@ interface AlarmDao {
     @Query("UPDATE alarms SET is_enabled = :enabled, next_ring_at = :nextRingAt WHERE id = :id")
     suspend fun setEnabled(id: Long, enabled: Boolean, nextRingAt: Long?)
 
+    /** Pass the epoch day to skip, or null to skip none. */
+    @Query("UPDATE alarms SET skipped_date = :date WHERE id = :id")
+    suspend fun setSkippedDate(id: Long, date: Long?)
+
     @Query("DELETE FROM alarms WHERE id = :id")
     suspend fun delete(id: Long)
 }

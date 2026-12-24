@@ -10,8 +10,8 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 /** The app's only database. After the first release, every new version needs a migration. */
 @Database(
     entities = [AlarmEntity::class, LabelEntity::class],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class FonkyWatchDatabase : RoomDatabase() {
 

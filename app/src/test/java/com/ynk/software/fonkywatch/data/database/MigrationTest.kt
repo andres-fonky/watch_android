@@ -74,6 +74,27 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun from2To3_keepsTheNextRing_andSkipsNoDay() = runTest {
+        createDatabase(version = 2) {
+            execSQL(
+                """
+                INSERT INTO alarms (id, hour, minute, days, label_id, is_enabled, sound_type,
+                    sound_uri, sound_name, vibration, next_ring_at)
+                VALUES (2, 6, 45, 65, NULL, 1, 'SILENT', NULL, NULL, 'BASIC', 1234)
+                """,
+            )
+        }
+
+        val database = FonkyWatchDatabase.open(context)
+        try {
+            val alarm = database.alarmDao().getAlarmsStream().first().single().alarm
+            assertEquals(1234L to null, alarm.nextRingAt to alarm.skippedDate)
+        } finally {
+            database.close()
+        }
+    }
+
     /** Creates the app's database file from the exported schema of [version], and fills it. */
     private fun createDatabase(version: Int, fill: SQLiteDatabase.() -> Unit) {
         val file = File("schemas/${FonkyWatchDatabase::class.java.name}/$version.json")
