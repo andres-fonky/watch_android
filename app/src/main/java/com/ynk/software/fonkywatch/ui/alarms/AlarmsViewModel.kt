@@ -142,7 +142,7 @@ class AlarmsViewModel(
             initializer {
                 val application = checkNotNull(this[APPLICATION_KEY])
                 AlarmsViewModel(
-                    RoomAlarmRepository(FonkyWatchDatabase.getInstance(application)),
+                    RoomAlarmRepository.create(application),
                     PhoneAlarmSoundRepository(application),
                 )
             }

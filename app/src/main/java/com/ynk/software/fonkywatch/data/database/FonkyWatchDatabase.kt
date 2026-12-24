@@ -1,13 +1,18 @@
 package com.ynk.software.fonkywatch.data.database
 
 import android.content.Context
+import androidx.room3.AutoMigration
 import androidx.room3.Database
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
 import androidx.sqlite.driver.AndroidSQLiteDriver
 
 /** The app's only database. After the first release, every new version needs a migration. */
-@Database(entities = [AlarmEntity::class, LabelEntity::class], version = 1)
+@Database(
+    entities = [AlarmEntity::class, LabelEntity::class],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class FonkyWatchDatabase : RoomDatabase() {
 
     abstract fun alarmDao(): AlarmDao
@@ -15,7 +20,7 @@ abstract class FonkyWatchDatabase : RoomDatabase() {
     abstract fun labelDao(): LabelDao
 
     companion object {
-        private const val FILE_NAME = "fonkywatch.db"
+        internal const val FILE_NAME = "fonkywatch.db"
 
         @Volatile
         private var instance: FonkyWatchDatabase? = null

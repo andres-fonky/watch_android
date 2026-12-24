@@ -18,11 +18,15 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.ynk.software.fonkywatch.data.AppStyle
+import com.ynk.software.fonkywatch.data.RoomAlarmRepository
 import com.ynk.software.fonkywatch.ui.AppViewModel
 import com.ynk.software.fonkywatch.ui.FonkyWatchApp
 import com.ynk.software.fonkywatch.ui.isDark
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -32,6 +36,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Follows the phone until the style is known.
         enableEdgeToEdge()
+        // Closing the app by force clears its alarms, and a restored backup has none scheduled.
+        lifecycleScope.launch(Dispatchers.Default) {
+            RoomAlarmRepository.create(applicationContext).rescheduleAll()
+        }
         setContent {
             val style by viewModel.style.collectAsStateWithLifecycle()
             // Nothing is shown until the style is known, or the wrong colours would flash.

@@ -37,7 +37,7 @@ class RoomAlarmRepositoryTest {
     private val database = Room.inMemoryDatabaseBuilder<FonkyWatchDatabase>(context)
         .setDriver(AndroidSQLiteDriver())
         .build()
-    private val repository = RoomAlarmRepository(database)
+    private val repository = RoomAlarmRepository(database, FakeAlarmScheduler())
 
     private val gymAlarm = NewAlarm(
         time = LocalTime.of(6, 45),
@@ -354,7 +354,7 @@ class RoomAlarmRepositoryTest {
     fun alarmsAndLabels_areStillThereAfterClosingAndOpeningTheDatabase() = runTest {
         val firstRun = FonkyWatchDatabase.open(context)
         val expected = try {
-            val repository = RoomAlarmRepository(firstRun)
+            val repository = RoomAlarmRepository(firstRun, FakeAlarmScheduler())
             val gym = repository.addAlarm(gymAlarm)
             val noon = repository.addAlarm(NewAlarm(LocalTime.NOON))
             repository.addLabel("Unused")
@@ -374,7 +374,7 @@ class RoomAlarmRepositoryTest {
 
         val secondRun = FonkyWatchDatabase.open(context)
         try {
-            val repository = RoomAlarmRepository(secondRun)
+            val repository = RoomAlarmRepository(secondRun, FakeAlarmScheduler())
             assertEquals(expected, repository.getAlarmsStream().first())
             assertEquals(listOf("Pool", "Unused"), repository.getLabelsStream().first())
         } finally {

@@ -18,6 +18,25 @@ interface AlarmDao {
     )
     fun getAlarmsStream(): Flow<List<AlarmWithLabel>>
 
+    /** Null if it does not exist. */
+    @Query(
+        """
+        SELECT alarms.*, labels.name AS label_name
+        FROM alarms LEFT JOIN labels ON labels.id = alarms.label_id
+        WHERE alarms.id = :id
+        """,
+    )
+    suspend fun getAlarm(id: Long): AlarmWithLabel?
+
+    @Query(
+        """
+        SELECT alarms.*, labels.name AS label_name
+        FROM alarms LEFT JOIN labels ON labels.id = alarms.label_id
+        WHERE alarms.is_enabled = 1
+        """,
+    )
+    suspend fun getEnabledAlarms(): List<AlarmWithLabel>
+
     /** Returns the new id. */
     @Insert
     suspend fun insert(alarm: AlarmEntity): Long
@@ -26,8 +45,9 @@ interface AlarmDao {
     @Update
     suspend fun update(alarm: AlarmEntity): Int
 
-    @Query("UPDATE alarms SET is_enabled = :enabled WHERE id = :id")
-    suspend fun setEnabled(id: Long, enabled: Boolean)
+    /** Pass a null [nextRingAt] when the alarm is off or its next ring is not calculated yet. */
+    @Query("UPDATE alarms SET is_enabled = :enabled, next_ring_at = :nextRingAt WHERE id = :id")
+    suspend fun setEnabled(id: Long, enabled: Boolean, nextRingAt: Long?)
 
     @Query("DELETE FROM alarms WHERE id = :id")
     suspend fun delete(id: Long)
