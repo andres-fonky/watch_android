@@ -31,12 +31,15 @@ import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 /** @property key identifies the option in its list, so it must be unique and savable. */
 internal data class Option<T>(val key: String, val value: T, val name: String)
 
-/** A list to choose one of the [options]. It stays open after a choice, until [onClose]. */
+/**
+ * A list to choose one of the [options]. It stays open after a choice, until [onClose]. With a null
+ * [selectedKey], none is selected.
+ */
 @Composable
 internal fun <T> OptionListDialog(
     title: String,
     options: List<Option<T>>,
-    selectedKey: String,
+    selectedKey: String?,
     onSelect: (T) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,

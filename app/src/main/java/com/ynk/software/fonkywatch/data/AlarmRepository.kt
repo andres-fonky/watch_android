@@ -35,11 +35,16 @@ interface AlarmRepository {
     suspend fun addLabel(name: String)
 
     /**
-     * Changes the label [name] to [newName], after [cleanLabel], also in the alarms that use it.
+     * Changes the label [name] to [newName], after [cleanLabel], also in the alarms that use it,
+     * and applies [changes] to those alarms. The two names can be the same.
      * If [newName] is blank or belongs to another label, ignoring case, or if [name] does not
-     * exist, it changes nothing and returns false.
+     * exist, it changes nothing, not even the alarms, and returns false.
      */
-    suspend fun renameLabel(name: String, newName: String): Boolean
+    suspend fun updateLabel(
+        name: String,
+        newName: String,
+        changes: LabelChanges = LabelChanges(),
+    ): Boolean
 
     /** Deletes the label [name], if it exists. Its alarms stay, without a label. */
     suspend fun deleteLabel(name: String)

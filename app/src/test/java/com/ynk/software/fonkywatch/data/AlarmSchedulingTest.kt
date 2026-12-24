@@ -13,7 +13,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -217,6 +219,132 @@ class AlarmSchedulingTest {
         repository.rescheduleAll()
 
         assertScheduled(id, at("2026-07-15T07:00", now.zone).toInstant().toEpochMilli())
+    }
+
+    @Test
+    fun turningALabelOff_cancelsItsAlarms_andALateDeliveryDoesNotRing() = runTest {
+        val first = repository.addAlarm(weekly.copy(label = "Gym")).id
+        val second = repository.addAlarm(once.copy(label = "Gym")).id
+        val work = repository.addAlarm(once.copy(label = "Work")).id
+        val withoutLabel = repository.addAlarm(once).id
+
+        updateGym(LabelChanges(isEnabled = false))
+
+        assertNotScheduled(first)
+        assertNotScheduled(second)
+        assertScheduled(work, today)
+        assertScheduled(withoutLabel, today)
+        now = at("2026-07-15T07:00")
+        assertNull(repository.onAlarmFired(first, today))
+        assertNotScheduled(first)
+    }
+
+    @Test
+    fun turningALabelOn_schedulesOnlyTheAlarmsThatWereOff() = runTest {
+        val on = repository.addAlarm(once.copy(label = "Gym")).id
+        val off = repository.addAlarm(once.copy(label = "Gym")).id
+        repository.setEnabled(off, enabled = false)
+        scheduler.scheduled.clear()
+        now = at("2026-07-15T07:00:01")
+
+        updateGym(LabelChanges(isEnabled = true))
+
+        assertEquals(mapOf(off to tomorrow), scheduler.scheduled)
+        assertScheduled(off, tomorrow)
+        assertEquals(today, database.alarmDao().getAlarm(on)?.alarm?.nextRingAt)
+    }
+
+    @Test
+    fun changingTheDaysOfALabel_schedulesOnlyTheEnabledAlarmsWithOtherDays() = runTest {
+        val changed = repository.addAlarm(once.copy(label = "Gym")).id
+        val sameDays = repository.addAlarm(weekly.copy(label = "Gym")).id
+        val off = repository.addAlarm(once.copy(label = "Gym")).id
+        repository.setEnabled(off, enabled = false)
+        scheduler.scheduled.clear()
+        now = at("2026-07-15T07:00:01")
+
+        updateGym(LabelChanges(days = weekly.days))
+
+        assertEquals(mapOf(changed to nextWeek), scheduler.scheduled)
+        assertScheduled(changed, nextWeek)
+        assertNotScheduled(off)
+        assertEquals(today, database.alarmDao().getAlarm(sameDays)?.alarm?.nextRingAt)
+
+        updateGym(LabelChanges(days = emptySet()))
+
+        assertScheduled(changed, tomorrow)
+        assertScheduled(sameDays, tomorrow)
+    }
+
+    @Test
+    fun changingALabel_leavesADueAlarmReadyToRing() = runTest {
+        val alarm = repository.addAlarm(once.copy(label = "Gym"))
+        scheduler.scheduled.clear()
+        now = at("2026-07-15T07:00:01")
+
+        updateGym(LabelChanges(sound = AlarmSound.Silent))
+        updateGym(LabelChanges(isEnabled = true, days = emptySet()))
+
+        assertEquals(emptyMap<Long, Long>(), scheduler.scheduled)
+        val changed = alarm.copy(sound = AlarmSound.Silent)
+        assertEquals(changed, repository.onAlarmFired(alarm.id, today))
+    }
+
+    @Test
+    fun changingALabel_calculatesMissingTimes() = runTest {
+        val id = repository.addAlarm(once.copy(label = "Gym")).id
+        database.alarmDao().setEnabled(id, enabled = true, nextRingAt = null)
+        scheduler.scheduled.clear()
+
+        updateGym(LabelChanges(sound = AlarmSound.Silent))
+
+        assertScheduled(id, today)
+    }
+
+    @Test
+    fun changingALabel_doesNotCancelAlarmsThatWereAlreadyOff() = runTest {
+        val id = repository.addAlarm(once.copy(label = "Gym")).id
+        repository.setEnabled(id, enabled = false)
+        // Only to notice a cancellation.
+        scheduler.schedule(id, tomorrow)
+
+        updateGym(LabelChanges(isEnabled = false, days = weekly.days, sound = AlarmSound.Silent))
+
+        assertEquals(mapOf(id to tomorrow), scheduler.scheduled)
+    }
+
+    @Test
+    fun rejectedLabelChange_schedulesAndCancelsNothing() = runTest {
+        repository.addLabel("Work")
+        val on = repository.addAlarm(once.copy(label = "Gym")).id
+        val off = repository.addAlarm(once.copy(label = "Gym")).id
+        repository.setEnabled(off, enabled = false)
+
+        listOf(true, false).forEach { enabled ->
+            val changes = LabelChanges(isEnabled = enabled, days = weekly.days)
+            assertFalse(repository.updateLabel("Gym", "Work", changes))
+            assertFalse(repository.updateLabel("Gym", " ", changes))
+            assertFalse(repository.updateLabel("Unknown", "Pool", changes))
+        }
+
+        assertScheduled(on, today)
+        assertNotScheduled(off)
+    }
+
+    @Test
+    fun changingALabel_readsTheClockOnce() = runTest {
+        var reads = 0
+        val repository = RoomAlarmRepository(database, scheduler) { now.also { reads++ } }
+        repeat(3) { repository.addAlarm(once.copy(label = "Gym")) }
+        reads = 0
+
+        repository.updateLabel("Gym", "Gym", LabelChanges(days = weekly.days))
+
+        assertEquals(1, reads)
+    }
+
+    private suspend fun updateGym(changes: LabelChanges) {
+        assertTrue(repository.updateLabel("Gym", "Gym", changes))
     }
 
     private suspend fun assertScheduled(id: Long, dueAt: Long) {

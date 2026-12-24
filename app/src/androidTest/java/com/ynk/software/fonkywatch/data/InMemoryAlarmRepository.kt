@@ -46,10 +46,14 @@ class InMemoryAlarmRepository(
         state.update { it.plusLabel(name) }
     }
 
-    override suspend fun renameLabel(name: String, newName: String): Boolean {
+    override suspend fun updateLabel(
+        name: String,
+        newName: String,
+        changes: LabelChanges,
+    ): Boolean {
         while (true) {
             val before = state.value
-            val after = before.renameLabel(name, newName) ?: return false
+            val after = before.updateLabel(name, newName, changes) ?: return false
             if (state.compareAndSet(before, after)) return true
         }
     }
@@ -82,13 +86,13 @@ class InMemoryAlarmRepository(
             return if (labels.findLabel(cleaned) == null) copy(labels = labels + cleaned) else this
         }
 
-        /** This state with the new name, or null if the change is not possible. */
-        fun renameLabel(name: String, newName: String): State? {
+        /** This state with the new name and [changes], or null if the name is not possible. */
+        fun updateLabel(name: String, newName: String, changes: LabelChanges): State? {
             val cleaned = cleanLabel(newName) ?: return null
             val current = labels.findLabel(name) ?: return null
             if ((labels - current).findLabel(cleaned) != null) return null
             return State(
-                alarms = alarmsWith(current, newLabel = cleaned),
+                alarms = alarmsWith(current, newLabel = cleaned, changes),
                 labels = labels.map { if (it == current) cleaned else it },
             )
         }
@@ -99,8 +103,13 @@ class InMemoryAlarmRepository(
             return State(alarms = alarmsWith(current, newLabel = null), labels = labels - current)
         }
 
-        private fun alarmsWith(label: String, newLabel: String?): List<Alarm> =
-            alarms.map { if (it.label == label) it.copy(label = newLabel) else it }
+        private fun alarmsWith(
+            label: String,
+            newLabel: String?,
+            changes: LabelChanges = LabelChanges(),
+        ): List<Alarm> = alarms.map {
+            if (it.label == label) it.with(changes).copy(label = newLabel) else it
+        }
 
         /** This draft as an enabled alarm. An existing label is reused as it is written. */
         private fun NewAlarm.toStored(id: Long): Alarm {
@@ -120,3 +129,9 @@ class InMemoryAlarmRepository(
             if (label == null || label in labels) labels else labels + label
     }
 }
+
+private fun Alarm.with(changes: LabelChanges): Alarm = copy(
+    isEnabled = changes.isEnabled ?: isEnabled,
+    days = changes.days ?: days,
+    sound = changes.sound ?: sound,
+)

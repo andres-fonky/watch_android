@@ -2,6 +2,7 @@ package com.ynk.software.fonkywatch.ui.alarms
 
 import androidx.compose.runtime.saveable.SaverScope
 import com.ynk.software.fonkywatch.data.AlarmSound
+import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.Vibration
 import java.time.DayOfWeek
@@ -55,6 +56,19 @@ class NewAlarmSaverTest {
     }
 
     @Test
+    fun labelChanges_areRestored_andNoChoiceOfDaysIsNotNoDays() {
+        listOf(null, emptySet(), setOf(DayOfWeek.MONDAY), DayOfWeek.entries.toSet()).forEach {
+            assertRestored(LabelChanges(days = it))
+        }
+        listOf(null, true, false).forEach { assertRestored(LabelChanges(isEnabled = it)) }
+        listOf(
+            AlarmSound.PhoneDefault,
+            AlarmSound.Silent,
+            AlarmSound.Custom(uri = "content://sounds/1", name = "Bells"),
+        ).forEach { assertRestored(LabelChanges(isEnabled = false, sound = it)) }
+    }
+
+    @Test
     fun openWindow_isRestoredWithItsAlarmId() {
         val draft = alarm.copy(sound = AlarmSound.Custom("content://sounds/1", "Bells"))
         assertRestored(OpenEditor(alarmId = 7, initialDraft = draft))
@@ -75,6 +89,12 @@ class NewAlarmSaverTest {
         val saved = with(OpenEditorSaver) { scope.save(editor) }
         // Compose may save nothing for an empty list. Then the screen starts without a window.
         assertEquals(editor, saved?.let(OpenEditorSaver::restore))
+    }
+
+    private fun assertRestored(changes: LabelChanges) {
+        val scope = SaverScope { it is String }
+        val saved = with(LabelChangesSaver) { scope.save(changes) }
+        assertEquals(changes, LabelChangesSaver.restore(requireNotNull(saved)))
     }
 
     private fun assertRestored(alarm: NewAlarm) {

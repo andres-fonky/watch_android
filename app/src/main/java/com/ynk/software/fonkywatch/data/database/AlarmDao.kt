@@ -37,6 +37,15 @@ interface AlarmDao {
     )
     suspend fun getEnabledAlarms(): List<AlarmWithLabel>
 
+    @Query(
+        """
+        SELECT alarms.*, labels.name AS label_name
+        FROM alarms LEFT JOIN labels ON labels.id = alarms.label_id
+        WHERE alarms.label_id = :labelId
+        """,
+    )
+    suspend fun getAlarmsOfLabel(labelId: Long): List<AlarmWithLabel>
+
     /** Returns the new id. */
     @Insert
     suspend fun insert(alarm: AlarmEntity): Long

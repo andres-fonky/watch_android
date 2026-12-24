@@ -4,6 +4,7 @@ import com.ynk.software.fonkywatch.data.Alarm
 import com.ynk.software.fonkywatch.data.AlarmRepository
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmSoundRepository
+import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.Vibration
 import com.ynk.software.fonkywatch.data.cleanLabel
@@ -419,13 +420,13 @@ class AlarmsViewModelTest {
     }
 
     @Test
-    fun renameLabel_ofTheSelectedFilter_keepsItSelectedWithItsNewName() = runTest {
+    fun updateLabel_ofTheSelectedFilter_keepsItSelectedWithItsNewName() = runTest {
         repository.setFilterableAlarms()
         val viewModel = collectedViewModel()
         viewModel.toggleDay(DayOfWeek.MONDAY)
         viewModel.toggleLabel("Work")
 
-        viewModel.renameLabel("Work", "  Night   shift ")
+        viewModel.updateLabel("Work", "  Night   shift ")
 
         val state = viewModel.uiState.value
         assertEquals(listOf("Night shift", "Sport"), state.labels)
@@ -443,24 +444,120 @@ class AlarmsViewModelTest {
         viewModel.toggleLabel("Work")
         val before = viewModel.uiState.value
 
-        viewModel.renameLabel("Work", "sPORT")
-        viewModel.renameLabel("Work", "   ")
+        viewModel.updateLabel("Work", "sPORT")
+        viewModel.updateLabel("Work", "   ")
 
         assertEquals(before, viewModel.uiState.value)
         assertEquals("Work", viewModel.uiState.value.selectedLabel)
     }
 
     @Test
-    fun renameLabel_ofAnotherLabel_keepsTheFilter() = runTest {
+    fun updateLabel_ofAnotherLabel_keepsTheFilter() = runTest {
         repository.setFilterableAlarms()
         val viewModel = collectedViewModel()
         viewModel.toggleLabel("Work")
 
-        viewModel.renameLabel("Sport", "Gym")
+        viewModel.updateLabel("Sport", "Gym")
 
         assertEquals(listOf("Work", "Gym"), viewModel.uiState.value.labels)
         assertEquals("Work", viewModel.uiState.value.selectedLabel)
         assertEquals(listOf(1L, 3L), viewModel.shownIds())
+    }
+
+    @Test
+    fun updateLabel_withChanges_appliesThemToItsAlarmsAndKeepsTheFilter() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleLabel("Work")
+
+        val changes = LabelChanges(isEnabled = false, sound = AlarmSound.Silent)
+        viewModel.updateLabel("Work", "Work", changes)
+
+        val state = viewModel.uiState.value
+        assertEquals("Work", state.selectedLabel)
+        assertEquals(listOf(1L, 3L), viewModel.shownIds())
+        assertEquals(listOf(false, false), state.alarms.map { it.isEnabled })
+        assertEquals(setOf<AlarmSound>(AlarmSound.Silent), state.alarms.map { it.sound }.toSet())
+    }
+
+    @Test
+    fun updateLabel_withChanges_isSeenInTheListAtOnce_andLeavesTheOtherAlarmsAlone() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        val before = viewModel.uiState.value.alarms
+        val days = setOf(DayOfWeek.SUNDAY)
+
+        viewModel.updateLabel(
+            name = "Work",
+            newName = "Work",
+            changes = LabelChanges(isEnabled = false, days = days, sound = AlarmSound.Silent),
+        )
+
+        val state = viewModel.uiState.value
+        val expected = before.map {
+            if (it.label == "Work") {
+                it.copy(isEnabled = false, days = days, sound = AlarmSound.Silent)
+            } else {
+                it
+            }
+        }
+        assertEquals(expected, state.alarms)
+        assertEquals(LabelAlarms(false, days, AlarmSound.Silent), state.labelAlarms["Work"])
+    }
+
+    @Test
+    fun labelAlarms_haveTheSharedValues_andNullForTheMixedOnes() = runTest {
+        val monday = setOf(DayOfWeek.MONDAY)
+        repository.labels.value = listOf("Work", "Sport", "Unused")
+        repository.alarms.value = listOf(
+            alarm(1, hour = 7, days = monday, label = "Work", isEnabled = false),
+            alarm(2, hour = 8, days = monday, label = "Work", isEnabled = false),
+            alarm(3, hour = 9, days = monday, label = "Sport"),
+            alarm(4, hour = 10, label = "Sport", isEnabled = false).copy(sound = AlarmSound.Silent),
+            alarm(5, hour = 11),
+        )
+
+        val viewModel = collectedViewModel()
+
+        assertEquals(
+            mapOf(
+                "Work" to LabelAlarms(false, monday, AlarmSound.PhoneDefault),
+                "Sport" to LabelAlarms(isEnabled = null, days = null, sound = null),
+            ),
+            viewModel.uiState.value.labelAlarms,
+        )
+    }
+
+    @Test
+    fun labelAlarms_takeSoundsWithTheSameUriAsTheSame_whateverTheirNames() = runTest {
+        val bells = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells")
+        val otherBells = bells.copy(uri = "content://sounds/2")
+        repository.labels.value = listOf("Work", "Sport")
+        repository.alarms.value = listOf(
+            alarm(1, hour = 7, label = "Work").copy(sound = bells),
+            alarm(2, hour = 8, label = "Work").copy(sound = bells.copy(name = "Campanas")),
+            alarm(3, hour = 9, label = "Sport").copy(sound = bells),
+            alarm(4, hour = 10, label = "Sport").copy(sound = otherBells),
+        )
+
+        val labelAlarms = collectedViewModel().uiState.value.labelAlarms
+
+        assertEquals(bells.uri, (labelAlarms["Work"]?.sound as? AlarmSound.Custom)?.uri)
+        assertNull(labelAlarms.getValue("Sport").sound)
+    }
+
+    @Test
+    fun labelAlarms_includeTheAlarmsThatTheFiltersHide() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        val before = viewModel.uiState.value.labelAlarms
+        assertNull(before.getValue("Work").days)
+
+        viewModel.toggleDay(DayOfWeek.SATURDAY)
+        viewModel.toggleLabel("Work")
+
+        assertEquals(listOf(3L), viewModel.shownIds())
+        assertEquals(before, viewModel.uiState.value.labelAlarms)
     }
 
     @Test
@@ -604,12 +701,16 @@ private class FakeAlarmRepository : AlarmRepository {
 
     override suspend fun deleteAlarm(id: Long): Unit = notUsed()
 
-    override suspend fun renameLabel(name: String, newName: String): Boolean {
+    override suspend fun updateLabel(
+        name: String,
+        newName: String,
+        changes: LabelChanges,
+    ): Boolean {
         val renamed = cleanLabel(newName) ?: return false
         val current = labels.value.findLabel(name) ?: return false
         if ((labels.value - current).findLabel(renamed) != null) return false
         labels.update { labels -> labels.map { if (it == current) renamed else it } }
-        replaceInAlarms(current, renamed)
+        replaceInAlarms(current, renamed, changes)
         return true
     }
 
@@ -619,11 +720,21 @@ private class FakeAlarmRepository : AlarmRepository {
         replaceInAlarms(current, null)
     }
 
-    private fun replaceInAlarms(label: String, newLabel: String?) {
+    private fun replaceInAlarms(
+        label: String,
+        newLabel: String?,
+        changes: LabelChanges = LabelChanges(),
+    ) {
         alarms.update { alarms ->
-            alarms?.map { if (it.label == label) it.copy(label = newLabel) else it }
+            alarms?.map { if (it.label == label) it.with(changes).copy(label = newLabel) else it }
         }
     }
+
+    private fun Alarm.with(changes: LabelChanges): Alarm = copy(
+        isEnabled = changes.isEnabled ?: isEnabled,
+        days = changes.days ?: days,
+        sound = changes.sound ?: sound,
+    )
 
     private fun notUsed(): Nothing =
         throw UnsupportedOperationException("AlarmsViewModel does not use this yet")
