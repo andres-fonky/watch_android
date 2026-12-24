@@ -35,7 +35,8 @@ class AlarmSchedulingTest {
 
     // A Wednesday.
     private var now = at("2026-07-15T06:00")
-    private val repository = RoomAlarmRepository(database, scheduler, { noticeLead }) { now }
+    private val repository =
+        RoomAlarmRepository(database, scheduler, FakeRingStore(), { noticeLead }) { now }
 
     private val once = NewAlarm(LocalTime.of(7, 0))
     private val weekly = once.copy(days = setOf(DayOfWeek.WEDNESDAY))
@@ -336,7 +337,8 @@ class AlarmSchedulingTest {
     @Test
     fun changingALabel_readsTheClockOnce() = runTest {
         var reads = 0
-        val repository = RoomAlarmRepository(database, scheduler) { now.also { reads++ } }
+        val repository =
+            RoomAlarmRepository(database, scheduler, FakeRingStore()) { now.also { reads++ } }
         repeat(3) { repository.addAlarm(once.copy(label = "Gym")) }
         reads = 0
 

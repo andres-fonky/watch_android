@@ -22,9 +22,21 @@ interface AlarmScheduler {
 
     /** Does nothing if the alarm [id] is not scheduled. Its notice goes too. */
     fun cancel(id: Long)
+
+    /**
+     * Replaces the snooze of the alarm [id], and leaves its regular ring alone. [dueAt] is in epoch
+     * milliseconds. If it has passed, the snooze is due at once.
+     */
+    fun scheduleSnooze(id: Long, dueAt: Long)
+
+    /** Does nothing if the alarm [id] is not snoozed. */
+    fun cancelSnooze(id: Long)
 }
 
-/** Without the permission for exact alarms, it schedules nothing. Only Android 12 can revoke it. */
+/**
+ * Without the permission for exact alarms, it schedules only snoozes, which can then be some minutes
+ * late. Only Android 12 can revoke it.
+ */
 class PhoneAlarmScheduler(context: Context) : AlarmScheduler {
 
     private val appContext = context.applicationContext
@@ -33,7 +45,7 @@ class PhoneAlarmScheduler(context: Context) : AlarmScheduler {
 
     override fun schedule(id: Long, dueAt: Long, noticeAt: Long?) {
         // First, because it matters more than its notice.
-        val isScheduled = scheduleRing(id, dueAt)
+        val isScheduled = setAlarmClock(id, dueAt, AlarmReceiver.intent(appContext, id, dueAt))
         ignoringFailures(id) {
             notifier.dismissUnlessFor(id, dueAt)
             scheduleNotice(id, dueAt, noticeAt.takeIf { isScheduled })
@@ -41,12 +53,11 @@ class PhoneAlarmScheduler(context: Context) : AlarmScheduler {
     }
 
     /** Returns whether the phone allows it. */
-    private fun scheduleRing(id: Long, dueAt: Long): Boolean {
+    private fun setAlarmClock(id: Long, dueAt: Long, intent: Intent): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-            Log.w(TAG, "Alarm $id is not scheduled: exact alarms are not allowed")
+            Log.w(TAG, "Alarm $id cannot be exact: exact alarms are not allowed")
             return false
         }
-        val intent = AlarmReceiver.intent(appContext, id, dueAt)
         val operation = requireNotNull(broadcast(intent, PendingIntent.FLAG_UPDATE_CURRENT))
         val clockInfo = AlarmManager.AlarmClockInfo(dueAt, openAppIntent(appContext))
         return try {
@@ -54,10 +65,21 @@ class PhoneAlarmScheduler(context: Context) : AlarmScheduler {
             true
         } catch (e: SecurityException) {
             // The permission was revoked after the check.
-            Log.w(TAG, "Alarm $id is not scheduled", e)
+            Log.w(TAG, "Alarm $id cannot be exact", e)
             false
         }
     }
+
+    override fun scheduleSnooze(id: Long, dueAt: Long) {
+        val intent = AlarmReceiver.snoozeIntent(appContext, id, dueAt)
+        if (setAlarmClock(id, dueAt, intent)) return
+        // The user expects this ring, so a little late is better than never.
+        val operation = requireNotNull(broadcast(intent, PendingIntent.FLAG_UPDATE_CURRENT))
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueAt, operation)
+    }
+
+    override fun cancelSnooze(id: Long) =
+        cancel(AlarmReceiver.snoozeIntent(appContext, id, dueAt = 0))
 
     override fun cancel(id: Long) {
         // The extra does not count to find the PendingIntent, so any due time will do.

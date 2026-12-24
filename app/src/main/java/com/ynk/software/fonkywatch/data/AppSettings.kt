@@ -10,6 +10,8 @@ import java.time.Duration
  * @property newAlarmSound the sound that a new alarm starts with. Existing alarms keep theirs.
  * @property newAlarmVibration the vibration that a new alarm starts with.
  * @property upcomingNotice when to announce every alarm, also the existing ones.
+ * @property hasAskedNotifications whether the app has already asked for the notification permission.
+ * It is not a choice: the app asks by itself only once.
  */
 data class AppSettings(
     val style: AppStyle = AppStyle.PHONE,
@@ -20,6 +22,7 @@ data class AppSettings(
     val newAlarmSound: AlarmSound = AlarmSound.PhoneDefault,
     val newAlarmVibration: Vibration = Vibration.BASIC,
     val upcomingNotice: UpcomingNotice = UpcomingNotice.NONE,
+    val hasAskedNotifications: Boolean = false,
 )
 
 /**

@@ -21,12 +21,20 @@ class AlarmReceiver : BroadcastReceiver() {
     companion object {
         private const val TAG = "AlarmReceiver"
         private const val ACTION_ALARM_DUE = "com.ynk.software.fonkywatch.action.ALARM_DUE"
+        private const val ACTION_SNOOZE_DUE = "com.ynk.software.fonkywatch.action.SNOOZE_DUE"
         private const val EXTRA_DUE_AT = "due_at"
 
         /** The URI tells the alarms apart, because a PendingIntent ignores the extras for that. */
         fun intent(context: Context, id: Long, dueAt: Long): Intent =
+            intent(context, ACTION_ALARM_DUE, id, dueAt)
+
+        /** Its own action, so that a snooze never replaces the regular ring of the same alarm. */
+        fun snoozeIntent(context: Context, id: Long, dueAt: Long): Intent =
+            intent(context, ACTION_SNOOZE_DUE, id, dueAt)
+
+        private fun intent(context: Context, action: String, id: Long, dueAt: Long): Intent =
             Intent(context, AlarmReceiver::class.java)
-                .setAction(ACTION_ALARM_DUE)
+                .setAction(action)
                 .setData("fonkywatch://alarm/$id".toUri())
                 // So that it does not wait behind other apps' broadcasts.
                 .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
