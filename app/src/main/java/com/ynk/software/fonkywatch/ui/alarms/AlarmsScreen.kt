@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.Alarm
+import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.ui.components.TitledScreen
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
@@ -102,8 +103,7 @@ fun AlarmsScreen(
     }
 
     if (isCreatingLabel) {
-        LabelDialog(
-            title = stringResource(R.string.label_create),
+        CreateLabelDialog(
             labels = uiState.labels,
             onAccept = { label ->
                 isCreatingLabel = false
@@ -115,19 +115,24 @@ fun AlarmsScreen(
 
     // Not while loading: without the other labels and the count, the window would be wrong.
     editedLabel?.takeUnless { uiState.isLoading }?.let { label ->
-        LabelDialog(
-            title = stringResource(R.string.label_edit_title),
-            labels = uiState.labels - label,
-            onAccept = { newName ->
+        val phoneSounds by viewModel.phoneSounds.collectAsStateWithLifecycle()
+        EditLabelDialog(
+            label = label,
+            otherLabels = uiState.labels - label,
+            alarmCount = uiState.alarmCounts[label] ?: 0,
+            alarms = uiState.labelAlarms[label],
+            phoneSounds = phoneSounds,
+            samplePlayer = samplePlayer,
+            onAccept = { newName, changes ->
                 // Read again, because a quick second tap must not save or delete twice.
                 editedLabel?.let { name ->
                     editedLabel = null
-                    if (newName != name) viewModel.renameLabel(name, newName)
+                    if (newName != name || changes != LabelChanges()) {
+                        viewModel.updateLabel(name, newName, changes)
+                    }
                 }
             },
             onCancel = { editedLabel = null },
-            initialText = label,
-            alarmCount = uiState.alarmCounts[label] ?: 0,
             onDelete = {
                 editedLabel?.let { name ->
                     editedLabel = null

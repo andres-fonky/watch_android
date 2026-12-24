@@ -13,14 +13,23 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -30,8 +39,13 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ynk.software.fonkywatch.R
+import com.ynk.software.fonkywatch.data.AlarmSound
+import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
+import java.time.DayOfWeek
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,7 +58,18 @@ class LabelDialogTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    private val bells = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells")
+    private val birds = AlarmSound.Custom(uri = "content://sounds/2", name = "Birds")
+    private val commonAlarms = LabelAlarms(
+        isEnabled = true,
+        days = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY),
+        sound = bells,
+    )
+    private val mixedAlarms = LabelAlarms(isEnabled = null, days = null, sound = null)
+    private val samplePlayer = FakeSoundSamplePlayer()
+
     private val accepted = mutableListOf<String>()
+    private val acceptedChanges = mutableListOf<LabelChanges>()
     private var cancels = 0
     private var deletes = 0
 
@@ -234,8 +259,18 @@ class LabelDialogTest {
 
     @Test
     fun editingOnASmallPhoneWithLargeText_everythingCanBeReached() {
-        composeRule.setContent { SmallPhoneWithLargeText { EditLabel(alarmCount = 2) } }
-        assertEverythingCanBeReached(name = "Night gym", button(R.string.action_delete))
+        composeRule.setContent {
+            SmallPhoneWithLargeText { EditLabel(alarmCount = 2, alarms = mixedAlarms) }
+        }
+        assertEverythingCanBeReached(
+            name = "Night gym",
+            alarmsTitle(),
+            alarmsSwitch(),
+            *DayOfWeek.entries.map { day(it) }.toTypedArray(),
+            daysStatus(R.string.label_alarms_mixed),
+            button(R.string.alarm_sound),
+            button(R.string.action_delete),
+        )
 
         button(R.string.action_delete).scrollToIfItScrolls().performClick()
 
@@ -243,6 +278,140 @@ class LabelDialogTest {
         composeRule.onNode(hasText(deleteAlarmsText(2))).assertIsWhollyVisible()
         confirmationButton(R.string.action_delete).assertIsWhollyVisible()
         confirmationButton(R.string.action_cancel).assertIsWhollyVisible()
+    }
+
+    @Test
+    fun valuesThatTheAlarmsShare_areShown() {
+        setEditDialog(commonAlarms)
+
+        alarmsSwitch().assertIsOn()
+        assertDays(DayOfWeek.MONDAY, DayOfWeek.FRIDAY)
+        button(R.string.alarm_sound).assert(hasText("Bells"))
+        assertNothingIsMixed()
+    }
+
+    @Test
+    fun alarmsThatAreOffAndRingOnce_areShownSo() {
+        setEditDialog(LabelAlarms(isEnabled = false, days = emptySet(), sound = AlarmSound.Silent))
+
+        alarmsSwitch().assertIsOff()
+        assertDays()
+        daysStatus(R.string.days_once).performScrollTo().assertIsDisplayed()
+        button(R.string.alarm_sound).assert(hasText(text(R.string.alarm_sound_silent)))
+        assertNothingIsMixed()
+    }
+
+    @Test
+    fun mixedValues_areShownAsMixed_andNothingTouchedAcceptsNoChanges() {
+        setEditDialog(mixedAlarms)
+
+        val mixed = text(R.string.label_alarms_mixed)
+        alarmsTitle().assert(hasText(mixed))
+        alarmsSwitch().assert(hasStateDescription(mixed))
+        daysStatus(R.string.label_alarms_mixed).assert(hasText(mixed))
+        assertDays()
+        button(R.string.alarm_sound).assert(hasText(mixed))
+
+        assertAcceptedChanges(LabelChanges())
+    }
+
+    @Test
+    fun mixedSwitch_turnsAllOffWithTheFirstTap_andOnWithTheSecond() {
+        setEditDialog(mixedAlarms)
+
+        alarmsSwitch().performScrollTo().performClick().assertIsOff()
+        alarmsSwitch().assert(!hasStateDescription(text(R.string.label_alarms_mixed)))
+        assertAcceptedChanges(LabelChanges(isEnabled = false))
+
+        alarmsSwitch().performClick().assertIsOn()
+        assertAcceptedChanges(LabelChanges(isEnabled = true))
+    }
+
+    @Test
+    fun mixedDays_startFromNoneWithTheFirstTap_andOnlyTheyAreAccepted() {
+        setEditDialog(mixedAlarms)
+
+        day(DayOfWeek.WEDNESDAY).performScrollTo().performClick()
+
+        assertDays(DayOfWeek.WEDNESDAY)
+        daysStatus(R.string.label_alarms_mixed).assertDoesNotExist()
+        assertAcceptedChanges(LabelChanges(days = setOf(DayOfWeek.WEDNESDAY)))
+    }
+
+    @Test
+    fun sharedDays_areTheStartOfTheNewOnes() {
+        setEditDialog(commonAlarms)
+
+        day(DayOfWeek.SUNDAY).performScrollTo().performClick()
+        day(DayOfWeek.MONDAY).performClick()
+
+        assertAcceptedChanges(LabelChanges(days = setOf(DayOfWeek.FRIDAY, DayOfWeek.SUNDAY)))
+    }
+
+    @Test
+    fun clearedDays_areAcceptedAsNoDays_alsoAfterRecreation() {
+        val restorationTester = StateRestorationTester(composeRule)
+        restorationTester.setContent { EditLabel(alarms = commonAlarms) }
+        day(DayOfWeek.MONDAY).performScrollTo().performClick()
+        day(DayOfWeek.FRIDAY).performClick()
+        assertDays()
+        daysStatus(R.string.days_once).assertExists()
+        assertAcceptedChanges(LabelChanges(days = emptySet()))
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        assertDays()
+        daysStatus(R.string.days_once).assertExists()
+        assertAcceptedChanges(LabelChanges(days = emptySet()))
+    }
+
+    @Test
+    fun chosenSound_isPlayedUntilTheListCloses_andOnlyItIsAccepted() {
+        setEditDialog(mixedAlarms)
+        button(R.string.alarm_sound).performScrollTo().performClick()
+        val phoneSound = text(R.string.alarm_sound_phone)
+        listOf(phoneSound, text(R.string.alarm_sound_silent), "Bells", "Birds").forEach {
+            option(it).assertIsNotSelected()
+        }
+
+        option("Birds").performClick().assertIsSelected()
+        composeRule.runOnIdle {
+            assertEquals(listOf<AlarmSound>(birds), samplePlayer.played)
+            assertTrue(samplePlayer.isPlaying)
+        }
+
+        button(R.string.action_close).performClick()
+        option("Birds").assertDoesNotExist()
+        composeRule.runOnIdle { assertFalse(samplePlayer.isPlaying) }
+        button(R.string.alarm_sound).assert(hasText("Birds"))
+        assertAcceptedChanges(LabelChanges(sound = birds))
+    }
+
+    @Test
+    fun cancelAfterChangingTheAlarms_acceptsNothing() {
+        setEditDialog(commonAlarms)
+        alarmsSwitch().performScrollTo().performClick()
+        day(DayOfWeek.SUNDAY).performScrollTo().performClick()
+
+        button(R.string.action_cancel).performClick()
+
+        composeRule.runOnIdle {
+            assertEquals(1, cancels)
+            assertTrue(accepted.isEmpty())
+            assertTrue(acceptedChanges.isEmpty())
+        }
+    }
+
+    @Test
+    fun withoutAlarms_theSectionIsDisabledAndSaysWhy() {
+        setEditDialog(alarms = null)
+
+        alarmsTitle().assert(hasText(text(R.string.label_alarms_none)))
+        alarmsSwitch().assertIsNotEnabled().assertIsOff()
+        DayOfWeek.entries.forEach { day(it).assertIsNotEnabled().assertIsOff() }
+        button(R.string.alarm_sound).assertIsNotEnabled()
+        assertNothingIsMixed()
+        button(R.string.action_accept).assertIsEnabled()
     }
 
     /** Opens the confirmation for a label of [alarmCount] alarms and checks its texts. */
@@ -304,8 +473,7 @@ class LabelDialogTest {
     @Composable
     private fun CreateLabel(modifier: Modifier = Modifier) {
         FonkyWatchTheme {
-            LabelDialog(
-                title = text(R.string.label_create),
+            CreateLabelDialog(
                 labels = listOf("Work", "Night gym"),
                 onAccept = { accepted += it },
                 onCancel = {},
@@ -314,19 +482,25 @@ class LabelDialogTest {
         }
     }
 
-    private fun setEditDialog() = composeRule.setContent { EditLabel() }
+    private fun setEditDialog(alarms: LabelAlarms? = null) =
+        composeRule.setContent { EditLabel(alarms = alarms) }
 
-    /** The window to edit "Work", the label of [alarmCount] alarms. */
+    /** The window to edit "Work", the label of [alarmCount] alarms that share [alarms]. */
     @Composable
-    private fun EditLabel(alarmCount: Int = 0) {
+    private fun EditLabel(alarmCount: Int = 0, alarms: LabelAlarms? = null) {
         FonkyWatchTheme {
-            LabelDialog(
-                title = text(R.string.label_edit_title),
-                labels = listOf("Night gym"),
-                onAccept = { accepted += it },
-                onCancel = { cancels++ },
-                initialText = "Work",
+            EditLabelDialog(
+                label = "Work",
+                otherLabels = listOf("Night gym"),
                 alarmCount = alarmCount,
+                alarms = alarms,
+                phoneSounds = listOf(bells, birds),
+                samplePlayer = samplePlayer,
+                onAccept = { name, changes ->
+                    accepted += name
+                    acceptedChanges += changes
+                },
+                onCancel = { cancels++ },
                 onDelete = { deletes++ },
             )
         }
@@ -351,6 +525,25 @@ class LabelDialogTest {
         composeRule.runOnIdle { assertEquals(listOf(expected), accepted) }
     }
 
+    /** Taps the accept button and checks the changes that it returns, which are all of them. */
+    private fun assertAcceptedChanges(expected: LabelChanges) {
+        acceptedChanges.clear()
+        button(R.string.action_accept).performClick()
+        composeRule.runOnIdle { assertEquals(listOf(expected), acceptedChanges) }
+    }
+
+    private fun assertDays(vararg selected: DayOfWeek) {
+        DayOfWeek.entries.forEach { day ->
+            day(day).run { if (day in selected) assertIsOn() else assertIsOff() }
+        }
+    }
+
+    private fun assertNothingIsMixed() {
+        val mixed = text(R.string.label_alarms_mixed)
+        composeRule.onNode(hasText(mixed)).assertDoesNotExist()
+        composeRule.onNode(hasStateDescription(mixed)).assertDoesNotExist()
+    }
+
     private fun assertLabel(expected: String) {
         val config = labelField().fetchSemanticsNode().config
         assertEquals(expected, config[SemanticsProperties.EditableText].text)
@@ -364,6 +557,23 @@ class LabelDialogTest {
 
     private fun button(@StringRes name: Int) =
         composeRule.onNode(hasText(text(name)) and hasClickAction())
+
+    /** The title of the alarms of the label, with the text below it. */
+    private fun alarmsTitle() =
+        composeRule.onNode(isHeading() and hasText(text(R.string.label_alarms_title)))
+
+    private fun alarmsSwitch() = composeRule.onNode(
+        isToggleable() and hasContentDescription(text(R.string.label_alarms_title)),
+    )
+
+    private fun day(day: DayOfWeek) = composeRule.onNodeWithContentDescription(text(day.nameRes))
+
+    /** The text below the days, which is described as "Days: [status]". */
+    private fun daysStatus(@StringRes status: Int) = composeRule.onNodeWithContentDescription(
+        context.getString(R.string.label_alarms_days_description, text(status)),
+    )
+
+    private fun option(name: String) = composeRule.onNode(isSelectable() and hasText(name))
 
     /** A button of the confirmation, which is over the window with the same buttons. */
     private fun confirmationButton(@StringRes name: Int) = composeRule.onNode(

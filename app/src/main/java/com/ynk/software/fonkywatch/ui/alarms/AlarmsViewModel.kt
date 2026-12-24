@@ -10,6 +10,7 @@ import com.ynk.software.fonkywatch.data.Alarm
 import com.ynk.software.fonkywatch.data.AlarmRepository
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmSoundRepository
+import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.PhoneAlarmSoundRepository
 import com.ynk.software.fonkywatch.data.RoomAlarmRepository
@@ -30,6 +31,8 @@ import kotlinx.coroutines.launch
  * @property hasAlarms whether any alarm exists, even if the filter hides it.
  * @property alarmCounts how many alarms use each label, also those that the filter hides. A label
  * that no alarm uses is not in it.
+ * @property labelAlarms what the alarms of each label share, with the same labels and alarms as
+ * [alarmCounts].
  */
 data class AlarmsUiState(
     val alarms: List<Alarm> = emptyList(),
@@ -39,6 +42,14 @@ data class AlarmsUiState(
     val hasAlarms: Boolean = false,
     val isLoading: Boolean = true,
     val alarmCounts: Map<String, Int> = emptyMap(),
+    val labelAlarms: Map<String, LabelAlarms> = emptyMap(),
+)
+
+/** The values that all the alarms of a label share. Null means that they differ. */
+data class LabelAlarms(
+    val isEnabled: Boolean?,
+    val days: Set<DayOfWeek>?,
+    val sound: AlarmSound?,
 )
 
 class AlarmsViewModel(
@@ -57,6 +68,7 @@ class AlarmsViewModel(
     ) { alarms, labels, filter ->
         // A label that no longer exists has no chip to clear it, so it must not filter.
         val selectedLabel = filter.label?.takeIf { it in labels }
+        val alarmsByLabel = alarms.groupByLabel()
         AlarmsUiState(
             alarms = alarms
                 .filter { filter.day == null || filter.day in it.days }
@@ -67,7 +79,8 @@ class AlarmsViewModel(
             selectedLabel = selectedLabel,
             hasAlarms = alarms.isNotEmpty(),
             isLoading = false,
-            alarmCounts = alarms.mapNotNull(Alarm::label).groupingBy { it }.eachCount(),
+            alarmCounts = alarmsByLabel.mapValues { (_, alarms) -> alarms.size },
+            labelAlarms = alarmsByLabel.mapValues { (_, alarms) -> alarms.sharedValues() },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AlarmsUiState())
 
@@ -110,10 +123,13 @@ class AlarmsViewModel(
         viewModelScope.launch { repository.addLabel(name) }
     }
 
-    /** Renames the label [name], also in its alarms. If it is the selected filter, it stays selected. */
-    fun renameLabel(name: String, newName: String) {
+    /**
+     * Renames the label [name], also in its alarms, and applies [changes] to them. If it is the
+     * selected filter, it stays selected.
+     */
+    fun updateLabel(name: String, newName: String, changes: LabelChanges = LabelChanges()) {
         viewModelScope.launch {
-            if (repository.renameLabel(name, newName)) {
+            if (repository.updateLabel(name, newName, changes)) {
                 filter.update { if (it.label == name) it.copy(label = cleanLabel(newName)) else it }
             }
         }
@@ -149,3 +165,13 @@ class AlarmsViewModel(
         }
     }
 }
+
+private fun List<Alarm>.groupByLabel(): Map<String, List<Alarm>> =
+    mapNotNull { alarm -> alarm.label?.let { it to alarm } }.groupBy({ it.first }, { it.second })
+
+private fun List<Alarm>.sharedValues() = LabelAlarms(
+    isEnabled = map(Alarm::isEnabled).distinct().singleOrNull(),
+    days = map(Alarm::days).distinct().singleOrNull(),
+    // The same sound can have two names, if the language of the phone changed between two alarms.
+    sound = map(Alarm::sound).distinctBy { it.optionKey }.singleOrNull(),
+)

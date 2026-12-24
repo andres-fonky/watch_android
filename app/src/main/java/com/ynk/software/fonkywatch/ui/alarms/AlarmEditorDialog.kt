@@ -1,19 +1,9 @@
 package com.ynk.software.fonkywatch.ui.alarms
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
-import androidx.annotation.DrawableRes
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.TimePickerLayoutType
@@ -31,14 +21,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleStartEffect
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.NewAlarm
@@ -95,22 +81,13 @@ fun AlarmEditorDialog(
     }
 
     when (openList) {
-        OptionList.SOUND -> {
-            OptionListDialog(
-                title = stringResource(R.string.alarm_sound),
-                options = soundOptions(phoneSounds),
-                selectedKey = draft.sound.optionKey,
-                onSelect = { sound ->
-                    draft = draft.copy(sound = sound)
-                    samplePlayer.play(sound)
-                },
-                onClose = { openList = null },
-            )
-            // Closing the list and leaving the app both stop the sample.
-            LifecycleStartEffect(samplePlayer) {
-                onStopOrDispose { samplePlayer.stop() }
-            }
-        }
+        OptionList.SOUND -> SoundListDialog(
+            selectedSound = draft.sound,
+            phoneSounds = phoneSounds,
+            samplePlayer = samplePlayer,
+            onSelect = { draft = draft.copy(sound = it) },
+            onClose = { openList = null },
+        )
         OptionList.VIBRATION -> OptionListDialog(
             title = stringResource(R.string.alarm_vibration),
             options = vibrationOptions(),
@@ -143,9 +120,7 @@ private fun AlarmEditor(
         val itemModifier = Modifier.padding(horizontal = 16.dp)
         DaySelector(
             selectedDays = draft.days,
-            onDayChange = { day, isSelected ->
-                onEdit { copy(days = if (isSelected) days + day else days - day) }
-            },
+            onDayClick = { day -> onEdit { copy(days = days.toggle(day)) } },
         )
         LabelField(
             text = draft.label.orEmpty(),
@@ -186,26 +161,6 @@ private fun AlarmEditor(
     }
 }
 
-/** The seven days, of which any number can be selected. */
-@Composable
-private fun DaySelector(
-    selectedDays: Set<DayOfWeek>,
-    onDayChange: (day: DayOfWeek, isSelected: Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    DayRow(
-        selectedDays = selectedDays,
-        dayInteraction = { day, isSelected ->
-            Modifier.toggleable(
-                value = isSelected,
-                role = Role.Checkbox,
-                onValueChange = { onDayChange(day, it) },
-            )
-        },
-        modifier = modifier,
-    )
-}
-
 /** The round clock. [time] is only its starting point, also when [is24Hour] changes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -241,36 +196,6 @@ private fun ClockDial(
 }
 
 private const val MAX_CLOCK_FONT_SCALE = 1.2f
-
-/** A full-width button with the [value] at the right, or below the [name] when it does not fit. */
-@Composable
-private fun OptionButton(
-    @DrawableRes icon: Int,
-    name: String,
-    value: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        Icon(painter = painterResource(icon), contentDescription = null)
-        FlowRow(
-            modifier = Modifier.weight(1f).padding(start = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(text = name, modifier = Modifier.padding(end = 8.dp))
-            Text(
-                text = value,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
 
 @Composable
 private fun AlarmEditorPreview(is24Hour: Boolean) {
