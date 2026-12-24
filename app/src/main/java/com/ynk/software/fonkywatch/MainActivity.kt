@@ -4,11 +4,11 @@ import android.app.UiModeManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.AppStyle
 import com.ynk.software.fonkywatch.data.RoomAlarmRepository
 import com.ynk.software.fonkywatch.ui.AppViewModel
@@ -28,7 +29,8 @@ import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+/** An `AppCompatActivity` because the language of the app cannot be changed without it. */
+class MainActivity : AppCompatActivity() {
 
     private val viewModel: AppViewModel by viewModels { AppViewModel.Factory }
 
@@ -41,14 +43,15 @@ class MainActivity : ComponentActivity() {
             RoomAlarmRepository.create(applicationContext).rescheduleAll()
         }
         setContent {
-            val style by viewModel.style.collectAsStateWithLifecycle()
-            // Nothing is shown until the style is known, or the wrong colours would flash.
-            style?.let { StyledApp(it) }
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            // Nothing is shown until the settings are known, or the wrong colours would flash.
+            settings?.let { StyledApp(it) }
         }
     }
 
     @Composable
-    private fun StyledApp(style: AppStyle) {
+    private fun StyledApp(settings: AppSettings) {
+        val style = settings.style
         val isDark = style.isDark(isPhoneDark = isSystemInDarkTheme())
         LaunchedEffect(style) { matchNextStartupWindow(style) }
         FonkyWatchTheme(isDark = isDark) {
@@ -56,7 +59,7 @@ class MainActivity : ComponentActivity() {
             // After any configuration change, enableEdgeToEdge applies the style of its first call
             // again. So the configuration is a key, to replace that style once more.
             LaunchedEffect(isDark, LocalConfiguration.current) { setWindowColors(isDark, background) }
-            FonkyWatchApp()
+            FonkyWatchApp(settings = settings)
         }
     }
 

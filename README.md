@@ -128,7 +128,7 @@ class AlarmsViewModel(
 ### Languages and text
 
 - **The app starts in the phone's language.** If that language is not available, it uses English.
-- Put every visible text in `res/values/strings.xml` (English) and its translation in the matching folder, such as `res/values-es/strings.xml`. This includes icon descriptions. When you add a language, also add it to `localeFilters` in `app/build.gradle.kts`.
+- Put every visible text in `res/values/strings.xml` (English) and its translation in the matching folder, such as `res/values-es/strings.xml`. This includes icon descriptions. When you add a language, also add it to `localeFilters` in `app/build.gradle.kts` and to `APP_LANGUAGES` in `LanguageRepository.kt`.
 - Never build a sentence by joining strings. Use placeholders, and `plurals` for quantities.
 - Do not set a language in code at startup. Change it only when the user picks one in the app.
 - Format dates and times for the user's locale, and follow the phone's 12 or 24 hour setting.

@@ -23,7 +23,8 @@ android {
 
     androidResources {
         // Only the languages the app is translated to: otherwise library translations make
-        // Android pick a language the app lacks. Add each new language here too.
+        // Android pick a language the app lacks. Add each new language here and in
+        // APP_LANGUAGES.
         localeFilters += listOf("en", "es")
     }
 
@@ -58,6 +59,7 @@ room3 {
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.appcompat)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material3.adaptive.navigation.suite)
     implementation(libs.androidx.compose.ui)

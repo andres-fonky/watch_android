@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,8 +26,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.time.DayOfWeek
 
+/** The day that every row of days starts with, which the user chooses in the settings. */
+val LocalFirstDayOfWeek = compositionLocalOf { DayOfWeek.MONDAY }
+
+/** The seven days in the order to show them. */
+internal fun daysStartingOn(firstDay: DayOfWeek): List<DayOfWeek> =
+    List(DayOfWeek.entries.size) { firstDay.plus(it.toLong()) }
+
 /**
- * The seven days in one row, from Monday to Sunday. [dayInteraction] makes a circle react to taps
+ * The seven days in one row, from [LocalFirstDayOfWeek] on. [dayInteraction] makes a circle react to taps
  * and says how the days are chosen: one with `selectable`, several with `toggleable`.
  */
 @Composable
@@ -36,7 +44,7 @@ internal fun DayRow(
     modifier: Modifier = Modifier,
 ) {
     Row(modifier = modifier.widthIn(max = 400.dp).fillMaxWidth()) {
-        DayOfWeek.entries.forEach { day ->
+        daysStartingOn(LocalFirstDayOfWeek.current).forEach { day ->
             val isSelected = day in selectedDays
             DayCircle(
                 day = day,

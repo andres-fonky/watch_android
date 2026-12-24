@@ -6,25 +6,26 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.AppStyle
-import com.ynk.software.fonkywatch.data.DataStoreStyleRepository
-import com.ynk.software.fonkywatch.data.StyleRepository
+import com.ynk.software.fonkywatch.data.DataStoreSettingsRepository
+import com.ynk.software.fonkywatch.data.SettingsRepository
 import com.ynk.software.fonkywatch.data.settingsDataStore
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 
-class AppViewModel(repository: StyleRepository) : ViewModel() {
+class AppViewModel(repository: SettingsRepository) : ViewModel() {
 
-    /** The chosen style, or null until it is read. */
-    val style: StateFlow<AppStyle?> = repository.getStyleStream()
+    /** The stored settings, or null until they are read. */
+    val settings: StateFlow<AppSettings?> = repository.getSettingsStream()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val application = checkNotNull(this[APPLICATION_KEY])
-                AppViewModel(DataStoreStyleRepository(application.settingsDataStore))
+                AppViewModel(DataStoreSettingsRepository(application.settingsDataStore))
             }
         }
     }
