@@ -49,6 +49,7 @@ private val OptionListSaver = Saver<OptionList?, String>(
  * @param phoneSounds the sounds to offer after the phone's alarm sound and silence.
  * @param onAccept receives the finished draft, with its label cleaned.
  * @param onCancel is called by the button and by Back. A tap outside does nothing.
+ * @param onDelete is called without a confirmation. Null, when creating, hides its button.
  */
 @Composable
 fun AlarmEditorDialog(
@@ -61,6 +62,7 @@ fun AlarmEditorDialog(
     onAccept: (NewAlarm) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    onDelete: (() -> Unit)? = null,
 ) {
     var draft by rememberSaveable(stateSaver = NewAlarmSaver) { mutableStateOf(initialDraft) }
     var openList by rememberSaveable(stateSaver = OptionListSaver) { mutableStateOf(null) }
@@ -77,6 +79,7 @@ fun AlarmEditorDialog(
             onAccept = { onAccept(draft.copy(label = draft.label?.let(::cleanLabel))) },
             onCancel = onCancel,
             modifier = modifier,
+            onDelete = onDelete,
         )
     }
 
@@ -115,6 +118,7 @@ private fun AlarmEditor(
     onAccept: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    onDelete: (() -> Unit)? = null,
 ) {
     EditorFrame(title = title, onAccept = onAccept, onCancel = onCancel, modifier = modifier) {
         val itemModifier = Modifier.padding(horizontal = 16.dp)
@@ -158,6 +162,7 @@ private fun AlarmEditor(
             onClick = onVibrationClick,
             modifier = itemModifier,
         )
+        if (onDelete != null) DeleteButton(onClick = onDelete)
     }
 }
 
@@ -198,10 +203,12 @@ private fun ClockDial(
 private const val MAX_CLOCK_FONT_SCALE = 1.2f
 
 @Composable
-private fun AlarmEditorPreview(is24Hour: Boolean) {
+private fun AlarmEditorPreview(is24Hour: Boolean, isEditing: Boolean = false) {
     FonkyWatchTheme {
         AlarmEditor(
-            title = stringResource(R.string.alarm_create_title),
+            title = stringResource(
+                if (isEditing) R.string.alarm_edit_title else R.string.alarm_create_title,
+            ),
             draft = NewAlarm(
                 time = LocalTime.of(18, 30),
                 days = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY),
@@ -214,6 +221,7 @@ private fun AlarmEditorPreview(is24Hour: Boolean) {
             onVibrationClick = {},
             onAccept = {},
             onCancel = {},
+            onDelete = if (isEditing) ({}) else null,
         )
     }
 }
@@ -232,4 +240,13 @@ private fun AlarmEditorTwentyFourHoursPreview() {
 @Composable
 private fun AlarmEditorTwelveHoursPreview() {
     AlarmEditorPreview(is24Hour = false)
+}
+
+// Tall enough to show Delete, which is at the end of the content that scrolls.
+@Preview(name = "Edit", locale = "es", heightDp = 900)
+@Preview(name = "Edit, dark", locale = "es", heightDp = 900, uiMode = UI_MODE_NIGHT_YES)
+@Preview(name = "Edit, large text", locale = "es", widthDp = 304, heightDp = 1200, fontScale = 2f)
+@Composable
+private fun AlarmEditorEditingPreview() {
+    AlarmEditorPreview(is24Hour = true, isEditing = true)
 }

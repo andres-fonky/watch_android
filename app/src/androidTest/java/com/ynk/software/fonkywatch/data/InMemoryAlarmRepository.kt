@@ -38,8 +38,24 @@ class InMemoryAlarmRepository(
         }
     }
 
-    override suspend fun deleteAlarm(id: Long) {
-        state.update { state -> state.copy(alarms = state.alarms.filter { it.id != id }) }
+    override suspend fun deleteAlarm(id: Long): DeletedAlarm? {
+        while (true) {
+            val before = state.value
+            val alarm = before.alarms.find { it.id == id } ?: return null
+            if (state.compareAndSet(before, before.minus(alarm))) {
+                return DeletedAlarm(alarm, labelId = alarm.label?.let { id }, skippedDate = null)
+            }
+        }
+    }
+
+    override suspend fun restoreAlarm(deleted: DeletedAlarm): Alarm? {
+        while (true) {
+            val before = state.value
+            if (before.alarms.any { it.id == deleted.alarm.id }) return null
+            val alarm = deleted.alarm.copy(label = before.deletedLabels[deleted.labelId])
+            val after = before.copy(alarms = before.alarms + alarm)
+            if (state.compareAndSet(before, after)) return alarm
+        }
     }
 
     override suspend fun addLabel(name: String) {
@@ -62,19 +78,39 @@ class InMemoryAlarmRepository(
         state.update { it.minusLabel(name) }
     }
 
-    private data class State(val alarms: List<Alarm>, val labels: List<String>) {
+    /**
+     * @property deletedLabels the current label of each deleted alarm, by the id of the alarm,
+     * which is its [DeletedAlarm.labelId] here.
+     * @property lastId the highest id so far, because the id of a deleted alarm is not used again.
+     */
+    private data class State(
+        val alarms: List<Alarm>,
+        val labels: List<String>,
+        val deletedLabels: Map<Long, String> = emptyMap(),
+        val lastId: Long = alarms.maxOfOrNull { it.id } ?: 0,
+    ) {
 
         /** This state with [alarm] as its last alarm. */
         fun plus(alarm: NewAlarm): State {
-            val stored = alarm.toStored(id = (alarms.maxOfOrNull { it.id } ?: 0) + 1)
-            return State(alarms = alarms + stored, labels = labelsWith(stored.label))
+            val stored = alarm.toStored(id = lastId + 1)
+            return copy(
+                alarms = alarms + stored,
+                labels = labelsWith(stored.label),
+                lastId = stored.id,
+            )
         }
+
+        /** This state without [alarm]. */
+        fun minus(alarm: Alarm): State = copy(
+            alarms = alarms - alarm,
+            deletedLabels = alarm.label?.let { deletedLabels + (alarm.id to it) } ?: deletedLabels,
+        )
 
         /** This state with [alarm] in the place of the alarm with this [id], if there is one. */
         fun replace(id: Long, alarm: NewAlarm): State {
             if (alarms.none { it.id == id }) return this
             val stored = alarm.toStored(id)
-            return State(
+            return copy(
                 alarms = alarms.map { if (it.id == id) stored else it },
                 labels = labelsWith(stored.label),
             )
@@ -91,16 +127,23 @@ class InMemoryAlarmRepository(
             val cleaned = cleanLabel(newName) ?: return null
             val current = labels.findLabel(name) ?: return null
             if ((labels - current).findLabel(cleaned) != null) return null
-            return State(
+            return copy(
                 alarms = alarmsWith(current, newLabel = cleaned, changes),
                 labels = labels.map { if (it == current) cleaned else it },
+                deletedLabels = deletedLabels.mapValues { (_, label) ->
+                    if (label == current) cleaned else label
+                },
             )
         }
 
         /** This state without the label [name], if it exists. */
         fun minusLabel(name: String): State {
             val current = labels.findLabel(name) ?: return this
-            return State(alarms = alarmsWith(current, newLabel = null), labels = labels - current)
+            return copy(
+                alarms = alarmsWith(current, newLabel = null),
+                labels = labels - current,
+                deletedLabels = deletedLabels.filterValues { it != current },
+            )
         }
 
         private fun alarmsWith(

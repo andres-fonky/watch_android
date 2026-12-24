@@ -27,6 +27,8 @@ class ColorContrastTest {
         "error in the window" to (error to surfaceContainerHigh),
         "unselected day in the window" to (onSurface to surface),
         "text button in the window" to (primary to surfaceContainerHigh),
+        "notice of a deleted alarm" to (inverseOnSurface to inverseSurface),
+        "Undo in that notice" to (inversePrimary to inverseSurface),
         "+ button icon" to (onPrimary to primary),
         "clock numbers" to (onSurface to surfaceContainerHighest),
         "selected clock number" to (onPrimary to primary),
