@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -52,6 +53,8 @@ class DataStoreSettingsRepositoryTest {
         volumeRise = VolumeRise.THIRTY_SECONDS,
         volumeButtons = VolumeButtonAction.SNOOZE,
         faceDown = FaceDownAction.STOP,
+        keepScreenOnWithStopwatch = true,
+        showStopwatchHundredths = false,
         hasAskedNotifications = true,
     )
 
@@ -136,6 +139,14 @@ class DataStoreSettingsRepositoryTest {
         assertEquals(Duration.ZERO, initial.volumeRise.duration)
         assertEquals(VolumeButtonAction.CHANGE_VOLUME, initial.volumeButtons)
         assertEquals(FaceDownAction.NOTHING, initial.faceDown)
+    }
+
+    @Test
+    fun stopwatchSettings_startWithTheScreenOffAndTheHundredthsOn() {
+        val initial = AppSettings()
+
+        assertFalse(initial.keepScreenOnWithStopwatch)
+        assertTrue(initial.showStopwatchHundredths)
     }
 
     @Test
