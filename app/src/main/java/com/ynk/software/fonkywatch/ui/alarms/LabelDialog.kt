@@ -3,8 +3,6 @@ package com.ynk.software.fonkywatch.ui.alarms
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -197,17 +195,6 @@ private fun LabelContent(
         } else {
             editingOptions()
         }
-    }
-}
-
-@Composable
-private fun DeleteButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(
-        onClick = onClick,
-        modifier = modifier,
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-    ) {
-        Text(stringResource(R.string.action_delete))
     }
 }
 

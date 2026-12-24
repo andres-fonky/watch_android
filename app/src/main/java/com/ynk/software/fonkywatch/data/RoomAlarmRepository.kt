@@ -77,9 +77,28 @@ class RoomAlarmRepository(
         setNextRing(id, if (enabled) nextRingAt(alarm.time, alarm.days) else null)
     }
 
-    override suspend fun deleteAlarm(id: Long) = write {
+    override suspend fun deleteAlarm(id: Long): DeletedAlarm? = write {
+        val stored = alarmDao.getAlarm(id)
         alarmDao.delete(id)
         scheduler.cancel(id)
+        stored?.let { DeletedAlarm(it.toAlarm(), it.alarm.labelId, it.skippedDate) }
+    }
+
+    override suspend fun restoreAlarm(deleted: DeletedAlarm): Alarm? = write {
+        val alarm = deleted.alarm
+        if (alarmDao.getAlarm(alarm.id) != null) return@write null
+        val label = deleted.labelId?.let { labelDao.findById(it) }
+        // Calculated again, because the old due time may have passed in the meantime.
+        val nextRingAt = if (alarm.isEnabled) {
+            nextRingAt(alarm.time, alarm.days, skippedDate = deleted.skippedDate)
+        } else {
+            null
+        }
+        val entity = alarm.toEntity(labelId = label?.id)
+            .copy(nextRingAt = nextRingAt, skippedDate = deleted.skippedDate?.toEpochDay())
+        alarmDao.insert(entity)
+        if (nextRingAt != null) schedule(alarm.id, nextRingAt)
+        AlarmWithLabel(entity, label?.name).toAlarm()
     }
 
     /**

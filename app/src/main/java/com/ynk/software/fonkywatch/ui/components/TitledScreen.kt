@@ -23,6 +23,7 @@ fun TitledScreen(
     modifier: Modifier = Modifier,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
+    snackbarHost: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit = {},
 ) {
@@ -35,6 +36,7 @@ fun TitledScreen(
                 actions = actions,
             )
         },
+        snackbarHost = snackbarHost,
         floatingActionButton = floatingActionButton,
         content = content,
     )

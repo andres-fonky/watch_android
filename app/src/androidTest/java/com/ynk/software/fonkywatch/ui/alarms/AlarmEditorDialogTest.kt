@@ -393,6 +393,27 @@ class AlarmEditorDialogTest {
         button(R.string.action_close).assertIsWhollyVisible()
     }
 
+    @Test
+    fun delete_isNotOfferedWhenCreating() {
+        setDialog()
+
+        button(R.string.action_delete).assertDoesNotExist()
+    }
+
+    @Test
+    fun delete_canBeReachedOnASmallPhoneWithLargeText_andOnlyCallsOnDelete() {
+        var deletions = 0
+        composeRule.setContent { SmallPhoneWithLargeText { Editor(onDelete = { deletions++ }) } }
+        composeRule.assertIsSmallPhoneWithLargeText()
+
+        button(R.string.action_delete).performScrollTo().assertIsWhollyVisible().performClick()
+
+        composeRule.runOnIdle {
+            assertEquals(1, deletions)
+            assertTrue(accepted.isEmpty())
+        }
+    }
+
     private fun setDialog() = composeRule.setContent { Editor() }
 
     @Composable
@@ -402,6 +423,7 @@ class AlarmEditorDialogTest {
         is24Hour: Boolean = true,
         labels: List<String> = listOf("Work", "Sport"),
         isDark: Boolean = false,
+        onDelete: (() -> Unit)? = null,
     ) {
         FonkyWatchTheme(isDark = isDark) {
             AlarmEditorDialog(
@@ -414,6 +436,7 @@ class AlarmEditorDialogTest {
                 onAccept = { accepted += it },
                 onCancel = {},
                 modifier = modifier,
+                onDelete = onDelete,
             )
         }
     }

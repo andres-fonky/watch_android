@@ -10,6 +10,7 @@ import com.ynk.software.fonkywatch.data.Alarm
 import com.ynk.software.fonkywatch.data.AlarmRepository
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmSoundRepository
+import com.ynk.software.fonkywatch.data.DeletedAlarm
 import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.PhoneAlarmSoundRepository
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -33,6 +35,7 @@ import kotlinx.coroutines.launch
  * that no alarm uses is not in it.
  * @property labelAlarms what the alarms of each label share, with the same labels and alarms as
  * [alarmCounts].
+ * @property deletedAlarm the last deleted alarm, while it can still be brought back.
  */
 data class AlarmsUiState(
     val alarms: List<Alarm> = emptyList(),
@@ -43,6 +46,7 @@ data class AlarmsUiState(
     val isLoading: Boolean = true,
     val alarmCounts: Map<String, Int> = emptyMap(),
     val labelAlarms: Map<String, LabelAlarms> = emptyMap(),
+    val deletedAlarm: DeletedAlarm? = null,
 )
 
 /** The values that all the alarms of a label share. Null means that they differ. */
@@ -61,11 +65,14 @@ class AlarmsViewModel(
 
     private val filter = MutableStateFlow(Filter())
 
+    private val deletedAlarm = MutableStateFlow<DeletedAlarm?>(null)
+
     val uiState: StateFlow<AlarmsUiState> = combine(
         repository.getAlarmsStream(),
         repository.getLabelsStream(),
         filter,
-    ) { alarms, labels, filter ->
+        deletedAlarm,
+    ) { alarms, labels, filter, deletedAlarm ->
         // A label that no longer exists has no chip to clear it, so it must not filter.
         val selectedLabel = filter.label?.takeIf { it in labels }
         val alarmsByLabel = alarms.groupByLabel()
@@ -81,6 +88,7 @@ class AlarmsViewModel(
             isLoading = false,
             alarmCounts = alarmsByLabel.mapValues { (_, alarms) -> alarms.size },
             labelAlarms = alarmsByLabel.mapValues { (_, alarms) -> alarms.sharedValues() },
+            deletedAlarm = deletedAlarm,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AlarmsUiState())
 
@@ -116,6 +124,27 @@ class AlarmsViewModel(
 
     fun setAlarmEnabled(id: Long, enabled: Boolean) {
         viewModelScope.launch { repository.setEnabled(id, enabled) }
+    }
+
+    /** Deletes the alarm with this [id]. Until the next one is deleted, [undoDelete] restores it. */
+    fun deleteAlarm(id: Long) {
+        viewModelScope.launch {
+            repository.deleteAlarm(id)?.let { deletedAlarm.value = it }
+        }
+    }
+
+    /** Brings the last deleted alarm back, if any, and clears the filters that would hide it. */
+    fun undoDelete() {
+        // Taken at once, so that a quick second tap finds nothing to restore.
+        val deleted = deletedAlarm.getAndUpdate { null } ?: return
+        viewModelScope.launch {
+            repository.restoreAlarm(deleted)?.let(::clearFiltersThatHide)
+        }
+    }
+
+    /** Gives up bringing [deleted] back. An alarm deleted after it can still be restored. */
+    fun forgetDeletedAlarm(deleted: DeletedAlarm) {
+        deletedAlarm.compareAndSet(deleted, null)
     }
 
     /** Adds the label [name] if it is new. The filters stay as they are. */

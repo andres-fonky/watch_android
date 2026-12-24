@@ -76,6 +76,12 @@ fun NewAlarm.toEntity(id: Long, labelId: Long?): AlarmEntity = AlarmEntity(
     vibration = vibration,
 )
 
+/** This alarm with the label [labelId]. It has no [AlarmEntity.nextRingAt] or skipped day yet. */
+fun Alarm.toEntity(labelId: Long?): AlarmEntity =
+    NewAlarm(time = time, days = days, sound = sound, vibration = vibration)
+        .toEntity(id, labelId)
+        .copy(isEnabled = isEnabled)
+
 /** This alarm with [changes]. Its [AlarmEntity.nextRingAt] stays, so it may need a new one. */
 fun AlarmEntity.with(changes: LabelChanges): AlarmEntity {
     val changed = copy(

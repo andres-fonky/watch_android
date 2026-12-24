@@ -25,8 +25,18 @@ interface AlarmRepository {
 
     suspend fun setEnabled(id: Long, enabled: Boolean)
 
-    /** Deletes the alarm with this [id], if there is one. Its label stays in the labels. */
-    suspend fun deleteAlarm(id: Long)
+    /**
+     * Deletes the alarm with this [id] and returns what [restoreAlarm] needs to bring it back, or
+     * null if there is none. Its label stays in the labels.
+     */
+    suspend fun deleteAlarm(id: Long): DeletedAlarm?
+
+    /**
+     * Brings [deleted] back with the same id, choices, state and skipped day, and returns it as
+     * stored. Its label has its current name, or is gone if it was deleted in the meantime.
+     * If an alarm with that id exists, it changes nothing and returns null.
+     */
+    suspend fun restoreAlarm(deleted: DeletedAlarm): Alarm?
 
     /**
      * Stores the label [name] after [cleanLabel]. If it is blank or already exists, ignoring case,

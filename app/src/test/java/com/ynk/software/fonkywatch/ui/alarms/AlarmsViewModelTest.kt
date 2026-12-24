@@ -4,6 +4,7 @@ import com.ynk.software.fonkywatch.data.Alarm
 import com.ynk.software.fonkywatch.data.AlarmRepository
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmSoundRepository
+import com.ynk.software.fonkywatch.data.DeletedAlarm
 import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.Vibration
@@ -387,6 +388,108 @@ class AlarmsViewModelTest {
     }
 
     @Test
+    fun deleteAlarm_removesIt_andKeepsItToBringItBack() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        val alarm = viewModel.uiState.value.alarms.first()
+
+        viewModel.deleteAlarm(alarm.id)
+
+        assertEquals(listOf(2L, 3L, 4L), viewModel.shownIds())
+        assertEquals(alarm, viewModel.uiState.value.deletedAlarm?.alarm)
+    }
+
+    @Test
+    fun deleteAlarm_withUnknownId_keepsTheOneThatCanBeBroughtBack() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.deleteAlarm(1)
+        val before = viewModel.uiState.value
+
+        viewModel.deleteAlarm(1)
+
+        assertEquals(before, viewModel.uiState.value)
+    }
+
+    @Test
+    fun undoDelete_bringsTheAlarmBackWithAllItsData() = runTest {
+        repository.labels.value = listOf("Work")
+        repository.alarms.value = listOf(
+            alarm(1, hour = 7, setOf(DayOfWeek.MONDAY), label = "Work", isEnabled = false)
+                .copy(sound = AlarmSound.Silent, vibration = Vibration.NONE),
+            alarm(2, hour = 8),
+        )
+        val viewModel = collectedViewModel()
+        val before = viewModel.uiState.value
+
+        viewModel.deleteAlarm(1)
+        viewModel.undoDelete()
+
+        assertEquals(before, viewModel.uiState.value)
+        assertNull(viewModel.uiState.value.deletedAlarm)
+    }
+
+    @Test
+    fun secondUndoDelete_doesNothing() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.deleteAlarm(1)
+        viewModel.undoDelete()
+        viewModel.toggleLabel("Sport")
+        val before = viewModel.uiState.value
+
+        viewModel.undoDelete()
+
+        assertEquals(before, viewModel.uiState.value)
+        assertEquals(1, repository.restoreCount)
+    }
+
+    @Test
+    fun undoDelete_clearsOnlyTheFilterThatHidesTheAlarm() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.deleteAlarm(1)
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Sport")
+
+        viewModel.undoDelete()
+
+        assertEquals(DayOfWeek.MONDAY, viewModel.uiState.value.selectedDay)
+        assertNull(viewModel.uiState.value.selectedLabel)
+        assertEquals(listOf(1L, 2L), viewModel.shownIds())
+    }
+
+    @Test
+    fun forgetDeletedAlarm_forgetsOnlyThatOne() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.deleteAlarm(1)
+        val first = checkNotNull(viewModel.uiState.value.deletedAlarm)
+        viewModel.deleteAlarm(2)
+        val second = checkNotNull(viewModel.uiState.value.deletedAlarm)
+
+        viewModel.forgetDeletedAlarm(first)
+        assertEquals(second, viewModel.uiState.value.deletedAlarm)
+
+        viewModel.forgetDeletedAlarm(second)
+        assertNull(viewModel.uiState.value.deletedAlarm)
+        viewModel.undoDelete()
+        assertEquals(listOf(3L, 4L), viewModel.shownIds())
+    }
+
+    @Test
+    fun deleteAlarm_ofTheLastOne_leavesNoAlarmsButKeepsItsLabel() = runTest {
+        repository.labels.value = listOf("Work")
+        repository.alarms.value = listOf(alarm(1, hour = 7, label = "Work"))
+        val viewModel = collectedViewModel()
+
+        viewModel.deleteAlarm(1)
+
+        assertFalse(viewModel.uiState.value.hasAlarms)
+        assertEquals(listOf("Work"), viewModel.uiState.value.labels)
+    }
+
+    @Test
     fun addLabel_addsItToTheLabelsAndKeepsTheFiltersAndTheShownAlarms() = runTest {
         repository.setFilterableAlarms()
         val viewModel = collectedViewModel()
@@ -656,12 +759,22 @@ private class FakeAlarmRepository : AlarmRepository {
     val alarms = MutableStateFlow<List<Alarm>?>(null)
     val labels = MutableStateFlow(emptyList<String>())
 
+    /** The current label of each deleted alarm, by the alarm's id, which is its `labelId` here. */
+    private val deletedLabels = mutableMapOf<Long, String>()
+
+    /** The highest id that was deleted, because it is not used again. */
+    private var lastDeletedId = 0L
+
+    var restoreCount = 0
+        private set
+
     override fun getAlarmsStream(): Flow<List<Alarm>> = alarms.filterNotNull()
 
     override fun getLabelsStream(): Flow<List<String>> = labels
 
     override suspend fun addAlarm(alarm: NewAlarm): Alarm {
-        val added = store(alarms.value.orEmpty().maxOfOrNull { it.id }?.plus(1) ?: 1, alarm)
+        val lastId = maxOf(alarms.value.orEmpty().maxOfOrNull { it.id } ?: 0, lastDeletedId)
+        val added = store(lastId + 1, alarm)
         alarms.update { it.orEmpty() + added }
         return added
     }
@@ -699,7 +812,21 @@ private class FakeAlarmRepository : AlarmRepository {
         labels.update { if (it.findLabel(label) == null) it + label else it }
     }
 
-    override suspend fun deleteAlarm(id: Long): Unit = notUsed()
+    override suspend fun deleteAlarm(id: Long): DeletedAlarm? {
+        val alarm = alarms.value.orEmpty().find { it.id == id } ?: return null
+        alarms.update { it.orEmpty() - alarm }
+        lastDeletedId = maxOf(lastDeletedId, id)
+        alarm.label?.let { deletedLabels[id] = it }
+        return DeletedAlarm(alarm, labelId = alarm.label?.let { id }, skippedDate = null)
+    }
+
+    override suspend fun restoreAlarm(deleted: DeletedAlarm): Alarm? {
+        restoreCount++
+        if (alarms.value.orEmpty().any { it.id == deleted.alarm.id }) return null
+        val restored = deleted.alarm.copy(label = deletedLabels[deleted.labelId])
+        alarms.update { it.orEmpty() + restored }
+        return restored
+    }
 
     override suspend fun updateLabel(
         name: String,
@@ -728,6 +855,9 @@ private class FakeAlarmRepository : AlarmRepository {
         alarms.update { alarms ->
             alarms?.map { if (it.label == label) it.with(changes).copy(label = newLabel) else it }
         }
+        deletedLabels.filterValues { it == label }.keys.forEach { id ->
+            if (newLabel == null) deletedLabels -= id else deletedLabels[id] = newLabel
+        }
     }
 
     private fun Alarm.with(changes: LabelChanges): Alarm = copy(
@@ -735,7 +865,4 @@ private class FakeAlarmRepository : AlarmRepository {
         days = changes.days ?: days,
         sound = changes.sound ?: sound,
     )
-
-    private fun notUsed(): Nothing =
-        throw UnsupportedOperationException("AlarmsViewModel does not use this yet")
 }
