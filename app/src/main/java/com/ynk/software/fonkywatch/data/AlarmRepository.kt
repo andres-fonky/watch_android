@@ -4,9 +4,10 @@ import kotlinx.coroutines.flow.Flow
 
 interface AlarmRepository {
 
+    /** All alarms, ordered by time and then by id. */
     fun getAlarmsStream(): Flow<List<Alarm>>
 
-    /** All labels, including the ones that no alarm uses. */
+    /** All labels from the oldest to the newest, including the ones that no alarm uses. */
     fun getLabelsStream(): Flow<List<String>>
 
     /**
@@ -24,9 +25,22 @@ interface AlarmRepository {
 
     suspend fun setEnabled(id: Long, enabled: Boolean)
 
+    /** Deletes the alarm with this [id], if there is one. Its label stays in the labels. */
+    suspend fun deleteAlarm(id: Long)
+
     /**
      * Stores the label [name] after [cleanLabel]. If it is blank or already exists, ignoring case,
      * it changes nothing.
      */
     suspend fun addLabel(name: String)
+
+    /**
+     * Changes the label [name] to [newName], after [cleanLabel], also in the alarms that use it.
+     * If [newName] is blank or belongs to another label, ignoring case, or if [name] does not
+     * exist, it changes nothing and returns false.
+     */
+    suspend fun renameLabel(name: String, newName: String): Boolean
+
+    /** Deletes the label [name], if it exists. Its alarms stay, without a label. */
+    suspend fun deleteLabel(name: String)
 }

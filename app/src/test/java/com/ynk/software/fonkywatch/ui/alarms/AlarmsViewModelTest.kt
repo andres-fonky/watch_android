@@ -504,4 +504,13 @@ private class FakeAlarmRepository : AlarmRepository {
         val label = cleanLabel(name) ?: return
         labels.update { if (it.findLabel(label) == null) it + label else it }
     }
+
+    override suspend fun deleteAlarm(id: Long): Unit = notUsed()
+
+    override suspend fun renameLabel(name: String, newName: String): Boolean = notUsed()
+
+    override suspend fun deleteLabel(name: String): Unit = notUsed()
+
+    private fun notUsed(): Nothing =
+        throw UnsupportedOperationException("AlarmsViewModel does not use this yet")
 }

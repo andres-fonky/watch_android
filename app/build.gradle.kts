@@ -1,6 +1,8 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.androidx.room)
 }
 
 android {
@@ -42,6 +44,15 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        // Robolectric needs the manifest and the resources.
+        unitTests.isIncludeAndroidResources = true
+    }
+}
+
+room3 {
+    // Commit these files: migrations and their tests need the schema of every version.
+    schemaDirectory("$projectDir/schemas")
 }
 
 dependencies {
@@ -56,8 +67,11 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.room.runtime)
+    ksp(libs.androidx.room.compiler)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

@@ -30,8 +30,12 @@ fun List<String>.findLabel(name: String): String? {
     return firstOrNull { labelKey(it) == key }
 }
 
-/** Upper case first, because some letters, such as "ς" and "σ", only match that way. */
-private fun labelKey(name: String): String {
+/**
+ * What two labels with the same name ignoring case have in common. It is stored with each label.
+ *
+ * Upper case first, because some letters, such as "ς" and "σ", only match that way.
+ */
+internal fun labelKey(name: String): String {
     val folded = name.trim().nfc().uppercase(Locale.ROOT).lowercase(Locale.ROOT)
     return folded.nfc()
 }
