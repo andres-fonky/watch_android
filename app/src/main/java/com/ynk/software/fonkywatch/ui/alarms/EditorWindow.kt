@@ -18,14 +18,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.ynk.software.fonkywatch.R
 
 /** A window over the screen for an [EditorFrame]. Back calls [onDismiss]; a tap outside does nothing. */
@@ -40,12 +44,29 @@ internal fun EditorWindow(onDismiss: () -> Unit, content: @Composable () -> Unit
             decorFitsSystemWindows = false,
         ),
     ) {
+        LightBarIcons()
         Box(
             // The safe area includes the keyboard.
             modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp),
             contentAlignment = Alignment.Center,
         ) {
             content()
+        }
+    }
+}
+
+/**
+ * A dialog has its own window, which covers the bars. The shade behind it darkens both styles, so
+ * the icons of the bars must always be light.
+ */
+@Composable
+private fun LightBarIcons() {
+    val view = LocalView.current
+    LaunchedEffect(view) {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
         }
     }
 }

@@ -47,6 +47,7 @@ import com.ynk.software.fonkywatch.data.Vibration
 import com.ynk.software.fonkywatch.ui.assertFillColor
 import com.ynk.software.fonkywatch.ui.theme.DarkColorScheme
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
+import com.ynk.software.fonkywatch.ui.theme.LightColorScheme
 import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.LocalTime
@@ -150,8 +151,8 @@ class AlarmEditorDialogTest {
 
     @Test
     @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
-    fun acceptIsGreen_andCancelIsOrange() {
-        setDialog()
+    fun acceptIsGreen_andCancelIsOrange_inTheDarkStyle() {
+        composeRule.setContent { Editor(isDark = true) }
 
         button(R.string.action_accept).assertFillColor(DarkColorScheme.primary)
         button(R.string.action_cancel).assertFillColor(DarkColorScheme.tertiary)
@@ -159,8 +160,17 @@ class AlarmEditorDialogTest {
 
     @Test
     @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
+    fun acceptIsGreen_andCancelIsOrange_inTheLightStyle() {
+        composeRule.setContent { Editor(isDark = false) }
+
+        button(R.string.action_accept).assertFillColor(LightColorScheme.primary)
+        button(R.string.action_cancel).assertFillColor(LightColorScheme.tertiary)
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
     fun withTwelveHours_theChosenHalfOfTheDayIsGreen() {
-        composeRule.setContent { Editor(is24Hour = false) }
+        composeRule.setContent { Editor(is24Hour = false, isDark = true) }
 
         afternoon().performScrollTo().performClick().assertFillColor(DarkColorScheme.primaryContainer)
     }
@@ -391,8 +401,9 @@ class AlarmEditorDialogTest {
         phoneSounds: List<AlarmSound.Custom> = listOf(bells, birds),
         is24Hour: Boolean = true,
         labels: List<String> = listOf("Work", "Sport"),
+        isDark: Boolean = false,
     ) {
-        FonkyWatchTheme {
+        FonkyWatchTheme(isDark = isDark) {
             AlarmEditorDialog(
                 title = text(R.string.alarm_create_title),
                 initialDraft = initialDraft,

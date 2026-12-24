@@ -1,5 +1,6 @@
 package com.ynk.software.fonkywatch.ui.alarms
 
+import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
@@ -293,6 +294,7 @@ private fun AlarmEditorPreview(is24Hour: Boolean) {
 }
 
 @Preview(name = "Spanish", locale = "es")
+@Preview(name = "Dark", locale = "es", uiMode = UI_MODE_NIGHT_YES)
 @Preview(name = "Large text", locale = "es", widthDp = 304, heightDp = 624, fontScale = 2f)
 @Preview(name = "Landscape", locale = "es", widthDp = 640, heightDp = 344)
 @Composable

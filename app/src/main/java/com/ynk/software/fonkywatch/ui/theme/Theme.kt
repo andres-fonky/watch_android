@@ -1,8 +1,11 @@
 package com.ynk.software.fonkywatch.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 
 /**
  * Error and scrim keep the Material values. The "fixed" roles do too, but they are purple, so do not
@@ -42,11 +45,52 @@ internal val DarkColorScheme = darkColorScheme(
     surfaceContainerHighest = Grey22,
 )
 
-/** Always dark, whatever the phone's mode, and without the wallpaper's colours. */
+/**
+ * Sets the same roles as [DarkColorScheme]. The orange is as bright as there, with dark text,
+ * because an orange dark enough for white text looks brown.
+ */
+internal val LightColorScheme = lightColorScheme(
+    primary = Green40,
+    onPrimary = Color.White,
+    primaryContainer = Green90,
+    onPrimaryContainer = Green20,
+    inversePrimary = Green80,
+    secondary = SoftGreen40,
+    onSecondary = Color.White,
+    secondaryContainer = SoftGreen90,
+    onSecondaryContainer = SoftGreen20,
+    tertiary = Orange70,
+    onTertiary = Orange20,
+    tertiaryContainer = Orange90,
+    onTertiaryContainer = Orange30,
+    background = Grey98,
+    onBackground = Grey10,
+    surface = Grey98,
+    onSurface = Grey10,
+    surfaceVariant = Grey90,
+    onSurfaceVariant = Grey30,
+    surfaceTint = Green40,
+    inverseSurface = Grey20,
+    inverseOnSurface = Grey95,
+    outline = Grey50,
+    outlineVariant = Grey80,
+    surfaceBright = Grey98,
+    surfaceDim = Grey87,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Grey96,
+    surfaceContainer = Grey94,
+    surfaceContainerHigh = Grey92,
+    surfaceContainerHighest = Grey90,
+)
+
+/** The app's colours, never the wallpaper's. Follows the phone's mode unless [isDark] is given. */
 @Composable
-fun FonkyWatchTheme(content: @Composable () -> Unit) {
+fun FonkyWatchTheme(
+    isDark: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) {
     MaterialTheme(
-        colorScheme = DarkColorScheme,
+        colorScheme = if (isDark) DarkColorScheme else LightColorScheme,
         typography = Typography,
         content = content,
     )

@@ -1,5 +1,6 @@
 package com.ynk.software.fonkywatch.ui
 
+import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
@@ -57,6 +58,7 @@ fun FonkyWatchApp(modifier: Modifier = Modifier) {
 
 @PreviewScreenSizes
 @Preview(name = "Spanish", locale = "es")
+@Preview(name = "Dark", locale = "es", uiMode = UI_MODE_NIGHT_YES)
 @Preview(name = "Large text", locale = "es", widthDp = 320, fontScale = 2f)
 @Composable
 private fun FonkyWatchAppPreview() {

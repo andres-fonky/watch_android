@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The background of the dark Compose theme, shown while the app opens. -->
+    <color name="window_background">#FF10140C</color>
+</resources>
