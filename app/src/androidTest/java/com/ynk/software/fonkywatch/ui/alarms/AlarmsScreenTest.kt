@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -46,6 +47,7 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.Alarm
+import com.ynk.software.fonkywatch.data.AlarmRepository
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmSoundRepository
 import com.ynk.software.fonkywatch.data.InMemoryAlarmRepository
@@ -582,6 +584,215 @@ class AlarmsScreenTest {
         windowChip("Gym").performScrollTo().assertIsDisplayed().assertIsNotSelected()
     }
 
+    @Test
+    fun menu_opensTheLabelsWithTheirNumberOfAlarms_andTheArrowGoesBack() {
+        setScreenWithAlarms(alarms = listOf(sportAlarm, workAlarm, bellsAlarm))
+        labelsTitle().assertDoesNotExist()
+
+        openLabels()
+
+        labelsTitle().assertIsDisplayed()
+        button(R.string.labels_edit).assertDoesNotExist()
+        labelRow("Work").assert(hasText(countText(1)))
+        labelRow("Sport").assert(hasText(countText(2)))
+        addButton().assertDoesNotExist()
+
+        leaveLabels()
+
+        labelsTitle().assertDoesNotExist()
+        assertShownAlarms(bellsAlarm, workAlarm, sportAlarm)
+    }
+
+    @Test
+    fun renamedLabel_isSeenInTheCard_theFilterAndTheAlarmWindow() {
+        val viewModel = setScreenWithAlarms()
+        chip("Sport").performClick()
+        openLabels()
+
+        openLabel("Sport")
+        editLabelTitle().assertIsDisplayed()
+        setLabel(" Night  gym ")
+        button(R.string.action_accept).performClick()
+
+        assertNoWindow()
+        labelRow("Sport").assertDoesNotExist()
+        labelRow("Night gym").assert(hasText(countText(1)))
+        leaveLabels()
+        chip("Sport").assertDoesNotExist()
+        chip("Night gym").assertIsSelected()
+        assertShownAlarms(sportAlarm)
+        card(sportAlarm).assert(hasText("Night gym"))
+        assertAlarms(viewModel, sportAlarm.copy(label = "Night gym"))
+
+        card(sportAlarm).performClick()
+        labelField().assert(hasText("Night gym"))
+        windowChip("Night gym").assertIsSelected()
+        windowChip("Sport").assertDoesNotExist()
+    }
+
+    @Test
+    fun label_canChangeOnlyItsCase_butNotTakeTheNameOfAnother() {
+        val viewModel = setScreenWithAlarms()
+        openLabels()
+        openLabel("Sport")
+
+        setLabel("wORK")
+        button(R.string.action_accept).assertIsNotEnabled()
+
+        setLabel("SPORT")
+        button(R.string.action_accept).performClick()
+
+        labelRow("SPORT").assertIsDisplayed()
+        assertAlarms(viewModel, workAlarm, sportAlarm.copy(label = "SPORT"))
+    }
+
+    @Test
+    fun deletedLabel_leavesItsAlarmsWithoutOne_andClearsItsFilter() {
+        val viewModel = setScreenWithAlarms(alarms = listOf(sportAlarm, workAlarm, bellsAlarm))
+        chip("Sport").performClick()
+        openLabels()
+        openLabel("Sport")
+
+        button(R.string.action_delete).performClick()
+        composeRule.onNodeWithText(deleteAlarmsText(2)).assertIsDisplayed()
+        confirmationButton(R.string.action_delete, "Sport").performClick()
+
+        assertNoWindow()
+        labelRow("Sport").assertDoesNotExist()
+        labelRow("Work").assertIsDisplayed()
+        leaveLabels()
+        chip("Sport").assertDoesNotExist()
+        chip("Work").assertIsNotSelected()
+        assertShownAlarms(bellsAlarm, workAlarm, sportAlarm)
+        card(sportAlarm).assert(!hasText("Sport"))
+        assertAlarms(
+            viewModel,
+            bellsAlarm.copy(label = null),
+            workAlarm,
+            sportAlarm.copy(label = null),
+        )
+    }
+
+    @Test
+    fun back_closesTheConfirmation_theWindowAndTheLabels_oneByOne() {
+        val viewModel = setScreenWithAlarms()
+        val stateBefore = composeRule.runOnIdle { viewModel.uiState.value }
+        openLabels()
+        openLabel("Sport")
+        setLabel("Gym")
+        button(R.string.action_delete).performClick()
+        deleteTitle("Sport").assertIsDisplayed()
+
+        Espresso.pressBack()
+        deleteTitle("Sport").assertDoesNotExist()
+        editLabelTitle().assertIsDisplayed()
+        labelField().assert(hasText("Gym"))
+
+        Espresso.pressBack()
+        assertNoWindow()
+        labelsTitle().assertIsDisplayed()
+        labelRow("Sport").assertIsDisplayed()
+
+        Espresso.pressBack()
+        labelsTitle().assertDoesNotExist()
+        assertShownAlarms(workAlarm, sportAlarm)
+        composeRule.runOnIdle { assertEquals(stateBefore, viewModel.uiState.value) }
+    }
+
+    @Test
+    fun cancelWhileEditingALabel_changesNothing_andTheNextWindowStartsFromItsOwnName() {
+        val viewModel = setScreenWithAlarms()
+        val stateBefore = composeRule.runOnIdle { viewModel.uiState.value }
+        openLabels()
+        openLabel("Sport")
+        setLabel("Gym")
+        button(R.string.action_delete).performClick()
+        confirmationButton(R.string.action_cancel, "Sport").performClick()
+
+        button(R.string.action_cancel).performClick()
+
+        assertNoWindow()
+        composeRule.runOnIdle { assertEquals(stateBefore, viewModel.uiState.value) }
+        openLabel("Work")
+        labelField().assert(hasText("Work"))
+        deleteTitle("Work").assertDoesNotExist()
+        button(R.string.action_cancel).performClick()
+        openLabel("Sport")
+        labelField().assert(hasText("Sport"))
+    }
+
+    @Test
+    fun editedLabelAndItsConfirmation_surviveRecreation() {
+        val viewModel = viewModelWithAlarms()
+        val restorationTester = StateRestorationTester(composeRule)
+        restorationTester.setContent { Screen(viewModel, getCurrentTime = { LocalTime.NOON }) }
+        openLabels()
+        openLabel("Sport")
+        setLabel("Gym")
+        button(R.string.action_delete).performClick()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        labelsTitle().assertIsDisplayed()
+        deleteTitle("Sport").assertIsDisplayed()
+        confirmationButton(R.string.action_cancel, "Sport").performClick()
+        labelField().assert(hasText("Gym"))
+        button(R.string.action_accept).performClick()
+        assertNoWindow()
+        assertAlarms(viewModel, workAlarm, sportAlarm.copy(label = "Gym"))
+    }
+
+    @Test
+    fun twoQuickTapsWhileEditingLabels_openRenameAndDeleteOnlyOnce() {
+        val repository = LabelChangesRepository(inMemoryRepository())
+        composeRule.setContent { Screen(AlarmsViewModel(repository, NoSounds)) { LocalTime.NOON } }
+        openLabels()
+
+        clickInOneFrame(labelRow("Sport"), labelRow("Work"))
+        labelField().assert(hasText("Sport"))
+        setLabel("Gym")
+        acceptTwiceInOneFrame()
+        assertNoWindow()
+        composeRule.runOnIdle { assertEquals(listOf("Sport to Gym"), repository.changes) }
+
+        openLabel("Gym")
+        button(R.string.action_delete).performClick()
+        val confirm = confirmationButton(R.string.action_delete, "Gym")
+        clickInOneFrame(confirm, confirm)
+        assertNoWindow()
+        composeRule.runOnIdle {
+            assertEquals(listOf("Sport to Gym", "Gym deleted"), repository.changes)
+        }
+    }
+
+    @Test
+    fun scrollOfTheAlarms_isKeptAfterLeavingTheLabels() {
+        val alarms = List(20) { index ->
+            workAlarm.copy(id = index + 1L, time = LocalTime.of(index, 0))
+        }
+        setScreenWithAlarms(alarms)
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(alarms.size + 1)
+        card(alarms.last()).assertIsDisplayed()
+
+        openLabels()
+        leaveLabels()
+
+        card(alarms.last()).assertIsDisplayed()
+    }
+
+    private fun openLabels() {
+        composeRule.onNodeWithContentDescription(text(R.string.more_options)).performClick()
+        button(R.string.labels_edit).performClick()
+    }
+
+    private fun leaveLabels() {
+        composeRule.onNodeWithContentDescription(text(R.string.action_back)).performClick()
+    }
+
+    private fun openLabel(label: String) {
+        labelRow(label).performClick()
+    }
+
     /** Opens the window to create a label, types one and closes it with [close]. */
     private fun assertCreatesNoLabel(close: () -> Unit) {
         val viewModel = setScreenWithAlarms()
@@ -626,9 +837,15 @@ class AlarmsScreenTest {
 
     /** `performClick` would let the window close before the second tap. */
     private fun acceptTwiceInOneFrame() {
-        val accept = button(R.string.action_accept).fetchSemanticsNode()
-            .config[SemanticsActions.OnClick].action
-        composeRule.runOnUiThread { repeat(2) { requireNotNull(accept)() } }
+        val accept = button(R.string.action_accept)
+        clickInOneFrame(accept, accept)
+    }
+
+    private fun clickInOneFrame(vararg nodes: SemanticsNodeInteraction) {
+        val clicks = nodes.map {
+            requireNotNull(it.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        }
+        composeRule.runOnUiThread { clicks.forEach { click -> click() } }
     }
 
     private fun chooseOption(@StringRes list: Int, @StringRes option: Int) {
@@ -638,10 +855,10 @@ class AlarmsScreenTest {
     }
 
     private fun viewModelWithAlarms(alarms: List<Alarm> = listOf(sportAlarm, workAlarm)) =
-        AlarmsViewModel(
-            InMemoryAlarmRepository(alarms = alarms, labels = listOf("Work", "Sport")),
-            NoSounds,
-        )
+        AlarmsViewModel(inMemoryRepository(alarms), NoSounds)
+
+    private fun inMemoryRepository(alarms: List<Alarm> = listOf(sportAlarm, workAlarm)) =
+        InMemoryAlarmRepository(alarms = alarms, labels = listOf("Work", "Sport"))
 
     @Composable
     private fun Screen(viewModel: AlarmsViewModel, getCurrentTime: () -> LocalTime) {
@@ -683,6 +900,7 @@ class AlarmsScreenTest {
                 onAlarmClick = onAlarmClick,
                 onAddAlarm = onAddAlarm,
                 onCreateLabel = {},
+                onEditLabels = {},
                 modifier = modifier,
             )
         }
@@ -751,6 +969,31 @@ class AlarmsScreenTest {
     private fun createLabelTitle() =
         composeRule.onNode(isHeading() and hasText(text(R.string.label_create)))
 
+    private fun labelsTitle() =
+        composeRule.onNode(isHeading() and hasText(text(R.string.labels_edit)))
+
+    private fun editLabelTitle() =
+        composeRule.onNode(isHeading() and hasText(text(R.string.label_edit_title)))
+
+    private fun deleteTitle(label: String) = composeRule.onNodeWithText(deleteTitleText(label))
+
+    private fun deleteTitleText(label: String): String =
+        context.getString(R.string.label_delete_title, label)
+
+    private fun deleteAlarmsText(count: Int): String =
+        context.resources.getQuantityString(R.plurals.label_delete_alarms, count, count)
+
+    /** A button of the confirmation, which is over the window with the same buttons. */
+    private fun confirmationButton(@StringRes name: Int, label: String) = composeRule.onNode(
+        hasText(text(name)) and hasClickAction() and isInDialogWith(deleteTitleText(label)),
+    )
+
+    /** A label of the screen that edits them. */
+    private fun labelRow(label: String) = composeRule.onNode(hasText(label) and hasClickAction())
+
+    private fun countText(count: Int): String =
+        context.resources.getQuantityString(R.plurals.label_alarm_count, count, count)
+
     private fun labelField() = composeRule.onNode(hasSetTextAction())
 
     private fun button(@StringRes name: Int) =
@@ -769,4 +1012,22 @@ class AlarmsScreenTest {
 
 private object NoSounds : AlarmSoundRepository {
     override suspend fun getSounds(): List<AlarmSound.Custom> = emptyList()
+}
+
+/** Writes down each request to rename or delete a label, because repeating one changes nothing. */
+private class LabelChangesRepository(
+    private val repository: AlarmRepository,
+) : AlarmRepository by repository {
+
+    val changes = mutableListOf<String>()
+
+    override suspend fun renameLabel(name: String, newName: String): Boolean {
+        changes += "$name to $newName"
+        return repository.renameLabel(name, newName)
+    }
+
+    override suspend fun deleteLabel(name: String) {
+        changes += "$name deleted"
+        repository.deleteLabel(name)
+    }
 }

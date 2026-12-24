@@ -12,12 +12,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 
-/** Common frame of the main screens: a title and its [actions] at the top, and [content] below. */
+/**
+ * Common frame of the screens: a title at the top, between the [navigationIcon] and the [actions],
+ * and [content] below.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TitledScreen(
     title: String,
     modifier: Modifier = Modifier,
+    navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit = {},
@@ -27,6 +31,7 @@ fun TitledScreen(
         topBar = {
             TopAppBar(
                 title = { Text(title, modifier = Modifier.semantics { heading() }) },
+                navigationIcon = navigationIcon,
                 actions = actions,
             )
         },

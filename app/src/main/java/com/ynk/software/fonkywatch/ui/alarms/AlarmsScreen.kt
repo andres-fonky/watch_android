@@ -2,6 +2,7 @@ package com.ynk.software.fonkywatch.ui.alarms
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,37 +59,81 @@ fun AlarmsScreen(
     // Saved with its draft, so that rotation does not read the time or the alarm again.
     var openEditor by rememberSaveable(stateSaver = OpenEditorSaver) { mutableStateOf(null) }
     var isCreatingLabel by rememberSaveable { mutableStateOf(false) }
+    var isShowingLabels by rememberSaveable { mutableStateOf(false) }
+    // The label whose window is open, as it was before editing it.
+    var editedLabel by rememberSaveable { mutableStateOf<String?>(null) }
     // Quick taps must not open a second window, or change the one that is already open.
-    val isWindowOpen = { openEditor != null || isCreatingLabel }
+    val isWindowOpen = { openEditor != null || isCreatingLabel || editedLabel != null }
 
-    AlarmsScreen(
-        uiState = uiState,
-        is24Hour = is24Hour,
-        now = rememberCurrentTime(getCurrentTime),
-        onDayClick = viewModel::toggleDay,
-        onLabelClick = viewModel::toggleLabel,
-        onAlarmEnabledChange = viewModel::setAlarmEnabled,
-        onAlarmClick = { alarm ->
-            if (!isWindowOpen()) openEditor = OpenEditor(alarm.id, alarm.toNewAlarm())
-        },
-        onAddAlarm = {
-            if (!isWindowOpen()) {
-                val now = getCurrentTime().truncatedTo(ChronoUnit.MINUTES)
-                openEditor = OpenEditor(alarmId = null, initialDraft = NewAlarm(time = now))
-            }
-        },
-        onCreateLabel = { if (!isWindowOpen()) isCreatingLabel = true },
-        modifier = modifier,
-    )
+    // Keeps the scroll of the alarms while the labels are on screen.
+    val stateHolder = rememberSaveableStateHolder()
+    if (isShowingLabels) {
+        val closeLabels = { if (!isWindowOpen()) isShowingLabels = false }
+        BackHandler(onBack = closeLabels)
+        LabelsScreen(
+            uiState = uiState,
+            onLabelClick = { label -> if (!isWindowOpen()) editedLabel = label },
+            onBack = closeLabels,
+            modifier = modifier,
+        )
+    } else {
+        stateHolder.SaveableStateProvider("alarms") {
+            AlarmsScreen(
+                uiState = uiState,
+                is24Hour = is24Hour,
+                now = rememberCurrentTime(getCurrentTime),
+                onDayClick = viewModel::toggleDay,
+                onLabelClick = viewModel::toggleLabel,
+                onAlarmEnabledChange = viewModel::setAlarmEnabled,
+                onAlarmClick = { alarm ->
+                    if (!isWindowOpen()) openEditor = OpenEditor(alarm.id, alarm.toNewAlarm())
+                },
+                onAddAlarm = {
+                    if (!isWindowOpen()) {
+                        val now = getCurrentTime().truncatedTo(ChronoUnit.MINUTES)
+                        openEditor = OpenEditor(alarmId = null, initialDraft = NewAlarm(time = now))
+                    }
+                },
+                onCreateLabel = { if (!isWindowOpen()) isCreatingLabel = true },
+                onEditLabels = { if (!isWindowOpen()) isShowingLabels = true },
+                modifier = modifier,
+            )
+        }
+    }
 
     if (isCreatingLabel) {
-        CreateLabelDialog(
+        LabelDialog(
+            title = stringResource(R.string.label_create),
             labels = uiState.labels,
             onAccept = { label ->
                 isCreatingLabel = false
                 viewModel.addLabel(label)
             },
             onCancel = { isCreatingLabel = false },
+        )
+    }
+
+    // Not while loading: without the other labels and the count, the window would be wrong.
+    editedLabel?.takeUnless { uiState.isLoading }?.let { label ->
+        LabelDialog(
+            title = stringResource(R.string.label_edit_title),
+            labels = uiState.labels - label,
+            onAccept = { newName ->
+                // Read again, because a quick second tap must not save or delete twice.
+                editedLabel?.let { name ->
+                    editedLabel = null
+                    if (newName != name) viewModel.renameLabel(name, newName)
+                }
+            },
+            onCancel = { editedLabel = null },
+            initialText = label,
+            alarmCount = uiState.alarmCounts[label] ?: 0,
+            onDelete = {
+                editedLabel?.let { name ->
+                    editedLabel = null
+                    viewModel.deleteLabel(name)
+                }
+            },
         )
     }
 
@@ -139,12 +185,13 @@ fun AlarmsScreen(
     onAlarmClick: (Alarm) -> Unit,
     onAddAlarm: () -> Unit,
     onCreateLabel: () -> Unit,
+    onEditLabels: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     TitledScreen(
         title = stringResource(R.string.alarms_title),
         modifier = modifier,
-        actions = { AlarmsMenu(onCreateLabel = onCreateLabel) },
+        actions = { AlarmsMenu(onCreateLabel = onCreateLabel, onEditLabels = onEditLabels) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAddAlarm,
@@ -233,7 +280,7 @@ private fun NoAlarms(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Message(text: String, modifier: Modifier = Modifier) {
+internal fun Message(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         modifier = modifier.fillMaxWidth(),
@@ -303,6 +350,7 @@ private fun AlarmsScreenPreview(uiState: AlarmsUiState, is24Hour: Boolean = true
             onAlarmClick = {},
             onAddAlarm = {},
             onCreateLabel = {},
+            onEditLabels = {},
         )
     }
 }
