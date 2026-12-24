@@ -22,6 +22,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -167,7 +168,7 @@ class RoomAlarmRepositoryTest {
 
         assertNull(repository.updateAlarm(id = 99, alarm = NewAlarm(LocalTime.NOON, label = "New")))
         repository.setEnabled(id = 99, enabled = false)
-        repository.deleteAlarm(id = 99)
+        assertNull(repository.deleteAlarm(id = 99))
 
         assertEquals(listOf(alarm), alarms())
         assertEquals(listOf("Gym"), labels())
@@ -192,6 +193,61 @@ class RoomAlarmRepositoryTest {
         repository.deleteAlarm(deleted.id)
 
         assertNotEquals(deleted.id, repository.addAlarm(gymAlarm).id)
+    }
+
+    @Test
+    fun restoreAlarm_bringsBackEveryChoice_alsoOfDisabledAlarms() = runTest {
+        val (on, off, others) = addGymAlarmsAndOthers()
+        val all = listOf(on, off) + others
+
+        val deleted = all.map { delete(it.id) }
+        assertEquals(emptyList<Alarm>(), alarms())
+        assertEquals(all, deleted.map { it.alarm })
+
+        assertEquals(all, deleted.map { repository.restoreAlarm(it) })
+        assertEquals(all, alarms())
+        assertEquals(listOf("Gym", "Work"), labels())
+    }
+
+    @Test
+    fun restoreAlarm_whoseLabelWasRenamed_hasTheNewName() = runTest {
+        val alarm = repository.addAlarm(gymAlarm)
+        val deleted = delete(alarm.id)
+        repository.updateLabel("Gym", "Pool")
+        // Another label that took the old name.
+        repository.addLabel("Gym")
+
+        val restored = repository.restoreAlarm(deleted)
+
+        assertEquals(alarm.copy(label = "Pool"), restored)
+        assertEquals(listOf(restored), alarms())
+        assertEquals(listOf("Pool", "Gym"), labels())
+    }
+
+    @Test
+    fun restoreAlarm_whoseLabelWasDeleted_hasNoLabel() = runTest {
+        val alarm = repository.addAlarm(gymAlarm)
+        val deleted = delete(alarm.id)
+        repository.deleteLabel("Gym")
+        // A new label, even with the same name, is not the one it had.
+        repository.addLabel("Gym")
+
+        val restored = repository.restoreAlarm(deleted)
+
+        assertEquals(alarm.copy(label = null), restored)
+        assertEquals(listOf(restored), alarms())
+        assertEquals(listOf("Gym"), labels())
+    }
+
+    @Test
+    fun restoreAlarm_thatExists_changesNothing() = runTest {
+        val deleted = delete(repository.addAlarm(gymAlarm).id)
+        assertNotNull(repository.restoreAlarm(deleted))
+        val updated = repository.updateAlarm(deleted.alarm.id, NewAlarm(LocalTime.NOON))
+
+        assertNull(repository.restoreAlarm(deleted))
+
+        assertEquals(listOf(updated), alarms())
     }
 
     @Test
@@ -475,6 +531,9 @@ class RoomAlarmRepositoryTest {
         val withoutLabel = repository.addAlarm(NewAlarm(LocalTime.NOON))
         return Triple(on, off.copy(isEnabled = false), listOf(work, withoutLabel))
     }
+
+    private suspend fun delete(id: Long): DeletedAlarm =
+        requireNotNull(repository.deleteAlarm(id)) { "There is no alarm $id" }
 
     private suspend fun alarms(): List<Alarm> = repository.getAlarmsStream().first()
 

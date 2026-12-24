@@ -72,6 +72,16 @@ class LanguagesTest {
         )
     }
 
+    @Test
+    fun deletedAlarmTexts_areInTheLanguageOfThePhone() {
+        assertEquals(listOf("Alarma eliminada", "Deshacer"), deletedAlarmTexts("es-ES"))
+        assertEquals(listOf("Alarm deleted", "Undo"), deletedAlarmTexts("en-US"))
+    }
+
+    private fun deletedAlarmTexts(languages: String): List<String> =
+        listOf(R.string.alarm_deleted, R.string.action_undo)
+            .map(localizedContext(languages)::getString)
+
     private fun labelTexts(languages: String): List<String> {
         val localized = localizedContext(languages)
         fun quantity(@PluralsRes id: Int, count: Int) =

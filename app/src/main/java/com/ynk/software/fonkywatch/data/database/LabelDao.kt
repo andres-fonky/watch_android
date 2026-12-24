@@ -16,6 +16,9 @@ interface LabelDao {
     @Query("SELECT * FROM labels WHERE name_key = :key")
     suspend fun findByKey(key: String): LabelEntity?
 
+    @Query("SELECT * FROM labels WHERE id = :id")
+    suspend fun findById(id: Long): LabelEntity?
+
     /** Returns the new id. */
     @Insert
     suspend fun insert(label: LabelEntity): Long

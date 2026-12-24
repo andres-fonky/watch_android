@@ -234,6 +234,18 @@ class AlarmRingingTest {
     }
 
     @Test
+    fun undoingADeletion_doesNotBringTheSnoozeBack() = runTest {
+        val id = snoozed(once)
+        val deleted = requireNotNull(repository.deleteAlarm(id))
+        assertRings()
+        assertSnoozes()
+
+        repository.restoreAlarm(deleted)
+        assertRings()
+        assertSnoozes()
+    }
+
+    @Test
     fun otherLabelChanges_leaveTheRings() = runTest {
         val ringing = ringing(once)
         val snoozed = snoozed(once)

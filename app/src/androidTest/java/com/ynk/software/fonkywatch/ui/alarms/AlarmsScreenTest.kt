@@ -65,6 +65,7 @@ import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -852,6 +853,77 @@ class AlarmsScreenTest {
         card(alarms.last()).assertIsDisplayed()
     }
 
+    @Test
+    fun deletingTheOnlyAlarm_showsNoAlarms_keepsItsLabel_andUndoBringsItBack() {
+        val viewModel = setScreenWithAlarms(alarms = listOf(bellsAlarm))
+
+        delete(bellsAlarm)
+
+        assertNoWindow()
+        assertAlarms(viewModel)
+        composeRule.onNodeWithText(text(R.string.alarms_empty)).assertIsDisplayed()
+        chip("Sport").assertIsDisplayed()
+        deletedNotice().assertIsDisplayed()
+
+        button(R.string.action_undo).performClick()
+
+        assertAlarms(viewModel, bellsAlarm)
+        assertShownAlarms(bellsAlarm)
+        composeRule.onNodeWithText(text(R.string.alarms_empty)).assertDoesNotExist()
+        deletedNotice().assertDoesNotExist()
+    }
+
+    @Test
+    fun deletedNotice_goesAwayByItself_andTheAlarmStaysDeleted() {
+        val viewModel = setScreenWithAlarms()
+        delete(sportAlarm)
+        deletedNotice().assertIsDisplayed()
+
+        composeRule.mainClock.advanceTimeBy(60_000)
+
+        deletedNotice().assertDoesNotExist()
+        assertAlarms(viewModel, workAlarm)
+        composeRule.runOnIdle { assertNull(viewModel.uiState.value.deletedAlarm) }
+    }
+
+    @Test
+    fun deletedNotice_survivesRecreation_andItsUndoStillWorks() {
+        val viewModel = viewModelWithAlarms()
+        val restorationTester = StateRestorationTester(composeRule)
+        restorationTester.setContent { Screen(viewModel, getCurrentTime = { LocalTime.NOON }) }
+        delete(sportAlarm)
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        assertNoWindow()
+        deletedNotice().assertIsDisplayed()
+        button(R.string.action_undo).performClick()
+        assertShownAlarms(workAlarm, sportAlarm)
+        assertAlarms(viewModel, workAlarm, sportAlarm)
+    }
+
+    @Test
+    fun deletingASecondAlarm_leavesUndoForTheLastOne() {
+        val viewModel = setScreenWithAlarms(alarms = listOf(sportAlarm, workAlarm, bellsAlarm))
+        delete(workAlarm)
+        delete(sportAlarm)
+        assertShownAlarms(bellsAlarm)
+
+        // There is only one, so the notice of the first alarm is gone.
+        deletedNotice().assertIsDisplayed()
+        button(R.string.action_undo).performClick()
+
+        assertShownAlarms(bellsAlarm, sportAlarm)
+        assertAlarms(viewModel, bellsAlarm, sportAlarm)
+        deletedNotice().assertDoesNotExist()
+    }
+
+    /** Deletes [alarm] from its window. */
+    private fun delete(alarm: Alarm) {
+        card(alarm).performClick()
+        button(R.string.action_delete).performScrollTo().performClick()
+    }
+
     private fun openLabels() {
         composeRule.onNodeWithContentDescription(text(R.string.more_options)).performClick()
         button(R.string.labels_edit).performClick()
@@ -1175,6 +1247,8 @@ class AlarmsScreenTest {
 
     private fun windowTitle(@StringRes title: Int = R.string.alarm_create_title) =
         composeRule.onNodeWithText(text(title))
+
+    private fun deletedNotice() = composeRule.onNodeWithText(text(R.string.alarm_deleted))
 
     /** The option of the menu, which has the same text as the title of the window it opens. */
     private fun createLabelItem() = button(R.string.label_create)

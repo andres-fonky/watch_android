@@ -16,8 +16,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +76,23 @@ fun AlarmsScreen(
     // Quick taps must not open a second window, or change the one that is already open.
     val isWindowOpen = { openEditor != null || isCreatingLabel || editedLabel != null }
 
+    val snackbarHostState = remember { SnackbarHostState() }
+    val deletedMessage = stringResource(R.string.alarm_deleted)
+    val undoLabel = stringResource(R.string.action_undo)
+    // Another deleted alarm replaces the notice of the one before.
+    LaunchedEffect(uiState.deletedAlarm) {
+        val deleted = uiState.deletedAlarm ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = deletedMessage,
+            actionLabel = undoLabel,
+            duration = SnackbarDuration.Long,
+        )
+        when (result) {
+            SnackbarResult.ActionPerformed -> viewModel.undoDelete()
+            SnackbarResult.Dismissed -> viewModel.forgetDeletedAlarm(deleted)
+        }
+    }
+
     // Keeps the scroll of the alarms while the labels are on screen.
     val stateHolder = rememberSaveableStateHolder()
     if (isShowingLabels) {
@@ -111,6 +133,7 @@ fun AlarmsScreen(
                 modifier = modifier,
                 problem = permissions.problem,
                 onProblemClick = { if (!isWindowOpen()) permissions.onProblemClick() },
+                snackbarHostState = snackbarHostState,
             )
         }
     }
@@ -183,6 +206,16 @@ fun AlarmsScreen(
                 }
             },
             onCancel = { openEditor = null },
+            onDelete = if (editor.alarmId == null) {
+                null
+            } else {
+                {
+                    openEditor?.alarmId?.let { alarmId ->
+                        openEditor = null
+                        viewModel.deleteAlarm(alarmId)
+                    }
+                }
+            },
         )
     }
 }
@@ -211,6 +244,7 @@ fun AlarmsScreen(
     modifier: Modifier = Modifier,
     problem: AlarmProblem? = null,
     onProblemClick: () -> Unit = {},
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     TitledScreen(
         title = stringResource(R.string.alarms_title),
@@ -224,6 +258,7 @@ fun AlarmsScreen(
                 ),
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAddAlarm,

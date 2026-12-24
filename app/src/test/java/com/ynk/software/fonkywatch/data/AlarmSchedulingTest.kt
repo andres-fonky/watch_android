@@ -453,6 +453,69 @@ class AlarmSchedulingTest {
         assertScheduled(id, today)
     }
 
+    @Test
+    fun firedAlarm_thatWasDeleted_doesNotRing() = runTest {
+        val id = repository.addAlarm(weekly).id
+        delete(id)
+        now = at("2026-07-15T07:00")
+
+        assertNull(repository.onAlarmFired(id, today))
+
+        assertEquals(emptyMap<Long, Long>(), scheduler.scheduled)
+    }
+
+    @Test
+    fun restoredAlarm_isScheduledAgain_withItsNotice() = runTest {
+        noticeLead = Duration.ofMinutes(30)
+        val id = repository.addAlarm(weekly).id
+        val deleted = delete(id)
+        assertEquals(emptyMap<Long, Long>(), scheduler.scheduled)
+        assertEquals(emptyMap<Long, Long>(), scheduler.notices)
+
+        repository.restoreAlarm(deleted)
+
+        assertScheduled(id, today)
+        assertEquals(mapOf(id to millis("2026-07-15T06:30")), scheduler.notices)
+    }
+
+    @Test
+    fun restoredAlarm_whoseTimePassed_waitsForItsNextTime() = runTest {
+        val id = repository.addAlarm(once).id
+        val deleted = delete(id)
+        now = at("2026-07-15T07:00:01")
+
+        repository.restoreAlarm(deleted)
+
+        assertScheduled(id, tomorrow)
+    }
+
+    @Test
+    fun restoredAlarm_thatWasOff_isNotScheduled() = runTest {
+        noticeLead = Duration.ofMinutes(30)
+        val id = repository.addAlarm(weekly).id
+        repository.setEnabled(id, enabled = false)
+
+        repository.restoreAlarm(delete(id))
+
+        assertNotScheduled(id)
+        assertEquals(emptyMap<Long, Long>(), scheduler.notices)
+    }
+
+    @Test
+    fun restoredAlarm_keepsItsSkippedDay() = runTest {
+        val id = repository.addAlarm(weekly).id
+        repository.skipRing(id, today)
+
+        repository.restoreAlarm(delete(id))
+        assertScheduled(id, nextWeek)
+
+        repository.rescheduleAll()
+        assertScheduled(id, nextWeek)
+    }
+
+    private suspend fun delete(id: Long): DeletedAlarm =
+        requireNotNull(repository.deleteAlarm(id)) { "There is no alarm $id" }
+
     private suspend fun updateGym(changes: LabelChanges) {
         assertTrue(repository.updateLabel("Gym", "Gym", changes))
     }
