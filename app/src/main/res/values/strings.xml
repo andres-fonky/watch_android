@@ -74,12 +74,21 @@
     <string name="alarm_vibration_heartbeat">Heartbeat</string>
     <string name="alarm_vibration_fast">Fast</string>
     <string name="alarm_vibration_none">No vibration</string>
+    <string name="alarm_notifications_title">Notifications for your alarms</string>
+    <string name="alarm_notifications_reason">FonkyWatch uses them so that you can see the alarm when it rings and stop it.</string>
+    <string name="alarm_problem_exact">Alarms will not ring: the phone does not allow this app to set them. Tap to change it.</string>
+    <string name="alarm_problem_notifications">You may not see your alarms when they ring: the phone does not allow notifications from this app. Tap to change it.</string>
+    <string name="alarm_problem_full_screen">You may not see your alarms on the locked phone: it does not allow this app to use the full screen. Tap to change it.</string>
+    <!-- With several alarms ringing at once: the time of each one and its label. -->
+    <string name="ringing_alarm">%1$s · %2$s</string>
     <string name="action_accept">OK</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_close">Close</string>
     <string name="action_delete">Delete</string>
     <string name="action_undo">Undo</string>
     <string name="action_back">Back</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_snooze">Snooze</string>
     <string name="settings_title">Settings</string>
     <string name="settings_general">General</string>
     <string name="settings_language">Language</string>
@@ -108,4 +117,19 @@
     <!-- The time of the alarm and its label. -->
     <string name="upcoming_alarm_text">%1$s · %2$s</string>
     <string name="upcoming_alarm_skip">Skip this alarm</string>
+    <!-- The buttons of a ringing alarm, on its screen and in its notification. -->
+    <string name="ringing_alarm_channel">Ringing alarms</string>
+    <string name="ringing_alarm_backup_channel">Ringing alarms with the phone\'s sound</string>
+    <string name="ringing_alarm_backup_sound_channel">Ringing alarms, only sound</string>
+    <string name="ringing_alarm_backup_vibration_channel">Ringing alarms, only vibration</string>
+    <plurals name="ringing_alarm_title">
+        <item quantity="one">Alarm</item>
+        <item quantity="other">%d alarms</item>
+    </plurals>
+    <string name="snoozed_alarm_channel">Snoozed alarms</string>
+    <!-- The time when the alarm rings again. -->
+    <string name="snoozed_alarm_title">Snoozed until %1$s</string>
+    <string name="snoozed_alarm_cancel">Cancel</string>
+    <string name="missed_alarm_channel">Missed alarms</string>
+    <string name="missed_alarm_title">Missed alarm</string>
 </resources>

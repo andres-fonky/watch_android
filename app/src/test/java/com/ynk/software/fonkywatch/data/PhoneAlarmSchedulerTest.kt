@@ -70,6 +70,36 @@ class PhoneAlarmSchedulerTest {
     }
 
     @Test
+    fun snooze_isSeparateFromTheRegularRing() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        scheduler.schedule(id = 1, dueAt = 5_000, noticeAt = null)
+        scheduler.scheduleSnooze(id = 1, dueAt = 1_000)
+        scheduler.scheduleSnooze(id = 1, dueAt = 2_000)
+        assertEquals(listOf(2_000L, 5_000L), dueTimes())
+
+        scheduler.cancel(id = 1)
+        assertEquals(listOf(2_000L), dueTimes())
+
+        scheduler.schedule(id = 1, dueAt = 5_000, noticeAt = null)
+        scheduler.cancelSnooze(id = 1)
+        scheduler.cancelSnooze(id = 99)
+        assertEquals(listOf(5_000L), dueTimes())
+    }
+
+    @Test
+    @Config(sdk = [32])
+    fun snooze_withoutThePermission_isScheduledWithoutBeingExact() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        scheduler.scheduleSnooze(id = 1, dueAt = 1_000)
+
+        assertEquals(emptyList<Long>(), dueTimes())
+        assertEquals(listOf(1_000L), alarms.scheduledAlarms.map { it.triggerAtMs })
+
+        scheduler.cancelSnooze(id = 1)
+        assertEquals(0, alarms.scheduledAlarms.size)
+    }
+
+    @Test
     fun systemBroadcasts_reachTheRescheduleReceiver() {
         listOf(
             Intent.ACTION_BOOT_COMPLETED,

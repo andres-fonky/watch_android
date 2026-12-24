@@ -72,12 +72,20 @@
     <string name="alarm_vibration_heartbeat">Latido</string>
     <string name="alarm_vibration_fast">Rápida</string>
     <string name="alarm_vibration_none">No vibrar</string>
+    <string name="alarm_notifications_title">Notificaciones para tus alarmas</string>
+    <string name="alarm_notifications_reason">FonkyWatch las usa para que puedas ver la alarma cuando suene y pararla.</string>
+    <string name="alarm_problem_exact">Las alarmas no sonarán: el móvil no permite que esta app las programe. Pulsa para cambiarlo.</string>
+    <string name="alarm_problem_notifications">Puede que no veas las alarmas cuando suenen: el móvil no permite las notificaciones de esta app. Pulsa para cambiarlo.</string>
+    <string name="alarm_problem_full_screen">Puede que no veas las alarmas con el móvil bloqueado: no permite que esta app use la pantalla completa. Pulsa para cambiarlo.</string>
+    <string name="ringing_alarm">%1$s · %2$s</string>
     <string name="action_accept">Aceptar</string>
     <string name="action_cancel">Cancelar</string>
     <string name="action_close">Cerrar</string>
     <string name="action_delete">Eliminar</string>
     <string name="action_undo">Deshacer</string>
     <string name="action_back">Atrás</string>
+    <string name="action_stop">Parar</string>
+    <string name="action_snooze">Posponer</string>
     <string name="settings_title">Ajustes</string>
     <string name="settings_general">General</string>
     <string name="settings_language">Idioma</string>
@@ -105,4 +113,18 @@
     <string name="upcoming_alarm_title">Próxima alarma</string>
     <string name="upcoming_alarm_text">%1$s · %2$s</string>
     <string name="upcoming_alarm_skip">Saltar esta alarma</string>
+    <string name="ringing_alarm_channel">Alarmas sonando</string>
+    <string name="ringing_alarm_backup_channel">Alarmas sonando con el sonido del móvil</string>
+    <string name="ringing_alarm_backup_sound_channel">Alarmas sonando, solo sonido</string>
+    <string name="ringing_alarm_backup_vibration_channel">Alarmas sonando, solo vibración</string>
+    <plurals name="ringing_alarm_title">
+        <item quantity="one">Alarma</item>
+        <item quantity="many">%d alarmas</item>
+        <item quantity="other">%d alarmas</item>
+    </plurals>
+    <string name="snoozed_alarm_channel">Alarmas pospuestas</string>
+    <string name="snoozed_alarm_title">Pospuesta hasta las %1$s</string>
+    <string name="snoozed_alarm_cancel">Cancelar</string>
+    <string name="missed_alarm_channel">Alarmas perdidas</string>
+    <string name="missed_alarm_title">Alarma perdida</string>
 </resources>

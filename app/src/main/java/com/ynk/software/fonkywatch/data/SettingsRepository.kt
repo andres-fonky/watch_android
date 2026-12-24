@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -63,6 +64,7 @@ class DataStoreSettingsRepository(
             newAlarmSound = toNewAlarmSound() ?: initial.newAlarmSound,
             newAlarmVibration = entryNamed(this[NEW_ALARM_VIBRATION], initial.newAlarmVibration),
             upcomingNotice = entryNamed(this[UPCOMING_NOTICE], initial.upcomingNotice),
+            hasAskedNotifications = this[HAS_ASKED_NOTIFICATIONS] ?: initial.hasAskedNotifications,
         )
     }
 
@@ -74,6 +76,7 @@ class DataStoreSettingsRepository(
         this[START_SCREEN] = settings.startScreen.name
         this[NEW_ALARM_VIBRATION] = settings.newAlarmVibration.name
         this[UPCOMING_NOTICE] = settings.upcomingNotice.name
+        this[HAS_ASKED_NOTIFICATIONS] = settings.hasAskedNotifications
 
         remove(NEW_ALARM_SOUND_URI)
         remove(NEW_ALARM_SOUND_NAME)
@@ -113,6 +116,7 @@ class DataStoreSettingsRepository(
         val NEW_ALARM_SOUND_NAME = stringPreferencesKey("new_alarm_sound_name")
         val NEW_ALARM_VIBRATION = stringPreferencesKey("new_alarm_vibration")
         val UPCOMING_NOTICE = stringPreferencesKey("upcoming_notice")
+        val HAS_ASKED_NOTIFICATIONS = booleanPreferencesKey("has_asked_notifications")
 
         const val SOUND_PHONE = "phone"
         const val SOUND_SILENT = "silent"

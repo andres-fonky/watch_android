@@ -44,6 +44,7 @@ class DataStoreSettingsRepositoryTest {
         newAlarmSound = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells"),
         newAlarmVibration = Vibration.NONE,
         upcomingNotice = UpcomingNotice.ONE_HOUR,
+        hasAskedNotifications = true,
     )
 
     @Test

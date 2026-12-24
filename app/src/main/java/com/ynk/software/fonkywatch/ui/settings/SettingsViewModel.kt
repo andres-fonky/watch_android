@@ -11,6 +11,7 @@ import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmSoundRepository
 import com.ynk.software.fonkywatch.data.AlarmVolume
 import com.ynk.software.fonkywatch.alarms.UpcomingAlarmNotifier
+import com.ynk.software.fonkywatch.alarms.restoreAlarms
 import com.ynk.software.fonkywatch.data.AlarmVolumeRepository
 import com.ynk.software.fonkywatch.data.AppCompatLanguageRepository
 import com.ynk.software.fonkywatch.data.AppSettings
@@ -18,7 +19,6 @@ import com.ynk.software.fonkywatch.data.DataStoreSettingsRepository
 import com.ynk.software.fonkywatch.data.LanguageRepository
 import com.ynk.software.fonkywatch.data.PhoneAlarmSoundRepository
 import com.ynk.software.fonkywatch.data.PhoneAlarmVolumeRepository
-import com.ynk.software.fonkywatch.data.RoomAlarmRepository
 import com.ynk.software.fonkywatch.data.SettingsRepository
 import com.ynk.software.fonkywatch.data.UpcomingNotice
 import com.ynk.software.fonkywatch.data.settingsDataStore
@@ -113,7 +113,7 @@ class SettingsViewModel(
                     AppCompatLanguageRepository(),
                     PhoneAlarmVolumeRepository(application),
                     { notice ->
-                        RoomAlarmRepository.create(application).rescheduleAll()
+                        restoreAlarms(application)
                         if (notice == UpcomingNotice.NONE) {
                             UpcomingAlarmNotifier(application).dismissAll()
                         }

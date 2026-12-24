@@ -15,6 +15,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import androidx.core.net.toUri
 import com.ynk.software.fonkywatch.MainActivity
+import com.ynk.software.fonkywatch.data.DataStoreRingStore
 import com.ynk.software.fonkywatch.data.DataStoreSettingsRepository
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.PhoneAlarmScheduler
@@ -75,7 +76,7 @@ class AlarmBroadcastsTest {
     fun setUp() {
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-        forgetDatabase()
+        forgetStorage()
         database = FonkyWatchDatabase.getInstance(context)
         due = ZonedDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MINUTES)
     }
@@ -83,7 +84,7 @@ class AlarmBroadcastsTest {
     @After
     fun tearDown() {
         database.close()
-        forgetDatabase()
+        forgetStorage()
         TimeZone.setDefault(phoneZone)
     }
 
@@ -322,6 +323,7 @@ class AlarmBroadcastsTest {
         RoomAlarmRepository(
             database = database,
             scheduler = PhoneAlarmScheduler(context),
+            ringStore = DataStoreRingStore.getInstance(context),
             getNoticeLead = { noticeLead },
             now = { now },
         )
@@ -374,10 +376,10 @@ class AlarmBroadcastsTest {
                 .first { it.alarm.id == id }.alarm
         }
 
-    /** The app keeps one database for its whole life, but here every test is a new phone. */
-    private fun forgetDatabase() {
-        FonkyWatchDatabase::class.java.getDeclaredField("instance")
-            .apply { isAccessible = true }
-            .set(null, null)
+    /** The app keeps one of each for its whole life, but here every test is a new phone. */
+    private fun forgetStorage() {
+        listOf(FonkyWatchDatabase::class.java, DataStoreRingStore::class.java).forEach {
+            it.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
+        }
     }
 }

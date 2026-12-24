@@ -2,6 +2,7 @@ package com.ynk.software.fonkywatch.data
 
 import android.content.Context
 import androidx.room3.withWriteTransaction
+import com.ynk.software.fonkywatch.alarms.RingHandover
 import com.ynk.software.fonkywatch.data.database.AlarmWithLabel
 import com.ynk.software.fonkywatch.data.database.FonkyWatchDatabase
 import com.ynk.software.fonkywatch.data.database.LabelEntity
@@ -16,6 +17,7 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -28,13 +30,19 @@ import kotlinx.coroutines.withContext
  * the screens and the receivers never mix. If storing fails after all, [onAlarmFired] ignores what
  * was scheduled, because its due time is not the stored one, and schedules the stored one again.
  *
+ * The ringing and snoozed alarms are in [RingStore]. Whoever rings them watches
+ * [getRingingAlarmsStream], so that stopping, snoozing, editing or deleting only changes the store.
+ *
  * @property getNoticeLead how long before an alarm to announce it, or null to not announce it.
+ * @property isRingingNow whether this process is ringing the stored alarms. If not, they were cut off.
  * @property now the current time in the phone's current time zone.
  */
 class RoomAlarmRepository(
     private val database: FonkyWatchDatabase,
     private val scheduler: AlarmScheduler,
+    private val ringStore: RingStore,
     private val getNoticeLead: suspend () -> Duration? = { null },
+    private val isRingingNow: () -> Boolean = { false },
     private val now: () -> ZonedDateTime = { ZonedDateTime.now() },
 ) : AlarmRepository {
 
@@ -67,6 +75,7 @@ class RoomAlarmRepository(
         val entity = alarm.toEntity(id, labelId = label?.id).copy(nextRingAt = nextRingAt)
         alarmDao.update(entity)
         schedule(id, nextRingAt)
+        forgetRing(id)
         AlarmWithLabel(entity, label?.name).toAlarm()
     }
 
@@ -75,12 +84,14 @@ class RoomAlarmRepository(
         // Turning an alarm off and on again undoes a skip.
         alarmDao.setSkippedDate(id, null)
         setNextRing(id, if (enabled) nextRingAt(alarm.time, alarm.days) else null)
+        forgetRing(id)
     }
 
     override suspend fun deleteAlarm(id: Long): DeletedAlarm? = write {
         val stored = alarmDao.getAlarm(id)
         alarmDao.delete(id)
         scheduler.cancel(id)
+        forgetRing(id)
         stored?.let { DeletedAlarm(it.toAlarm(), it.alarm.labelId, it.skippedDate) }
     }
 
@@ -103,8 +114,8 @@ class RoomAlarmRepository(
 
     /**
      * Prepares the next day of the alarm that was scheduled for [dueAt], or disables it if it rings
-     * only once. Returns the alarm if it has to ring now. Returns null if it is too late, or if the
-     * alarm changed and [dueAt], in epoch milliseconds, is no longer its due time.
+     * only once. Returns the alarm if it has to ring now, stored as ringing. Returns null if it is
+     * too late, or if the alarm changed and [dueAt], in epoch milliseconds, is no longer its due time.
      *
      * Android does not deliver alarms late, so one that is too late means that the clock moved
      * forward. Then a one-time alarm waits for its next time, as in [rescheduleAll].
@@ -130,8 +141,106 @@ class RoomAlarmRepository(
         val isDone = rings && alarm.days.isEmpty()
         val nextRingAt =
             if (isDone) null else nextRingAt(alarm.time, alarm.days, after, stored.skippedDate)
+        if (rings) ringStore.put(Ring.Ringing(id, since = now.toInstant().toEpochMilli()))
         setNextRing(id, nextRingAt)
+        // It rings again already.
+        if (rings) scheduler.cancelSnooze(id)
         alarm.takeIf { rings }
+    }
+
+    /** The alarms that are ringing, the oldest ring first. When it becomes empty, the ringing stops. */
+    fun getRingingAlarmsStream(): Flow<List<RingingAlarm>> =
+        combine(ringStore.getRingsStream(), getAlarmsStream()) { rings, alarms ->
+            rings.filterIsInstance<Ring.Ringing>()
+                .sortedWith(compareBy({ it.since }, { it.alarmId }))
+                .mapNotNull { ring ->
+                    alarms.find { it.id == ring.alarmId }?.let { RingingAlarm(it, ring.since) }
+                }
+        }.distinctUntilChanged()
+
+    /** The alarms that are snoozed now, in no particular order. */
+    suspend fun getSnoozedAlarms(): List<SnoozedAlarm> =
+        rings().filterIsInstance<Ring.Snoozed>().mapNotNull { ring ->
+            alarmDao.getAlarm(ring.alarmId)?.let { SnoozedAlarm(it.toAlarm(), ring.until) }
+        }
+
+    /**
+     * Snoozes every ringing alarm. Returns when they ring again, in epoch milliseconds, or null if
+     * none was ringing.
+     */
+    suspend fun snoozeRinging(): Long? = write {
+        val ringing = ringingOrDue().ifEmpty { return@write null }
+        val until = nowMillis() + SNOOZE_MILLIS
+        ringing.forEach { ringStore.put(Ring.Snoozed(it.alarmId, until)) }
+        ringing.forEach { scheduler.scheduleSnooze(it.alarmId, until) }
+        until
+    }
+
+    /** Stops every ringing alarm. The snoozed ones stay, unless they are already due. */
+    suspend fun stopRinging() = write {
+        ringingOrDue().forEach { forgetRing(it.alarmId) }
+    }
+
+    /**
+     * Stops the alarms that have been ringing for [RING_LIMIT_MILLIS] and returns them, because the
+     * user missed them. One that seems to ring since later than now also stops: the clock went back,
+     * and it could ring for hours.
+     */
+    suspend fun onRingLimit(): List<Alarm> = write {
+        val now = nowMillis()
+        ringing()
+            .filter { now - it.since !in -MAX_EARLY_MILLIS until RING_LIMIT_MILLIS - MAX_EARLY_MILLIS }
+            .sortedBy { it.since }
+            .mapNotNull { ring ->
+                ringStore.remove(ring.alarmId)
+                alarmDao.getAlarm(ring.alarmId)?.toAlarm()
+            }
+    }
+
+    /**
+     * Returns the alarm whose snooze ends at [dueAt], in epoch milliseconds, stored as ringing again.
+     * It can be disabled, because an alarm that rings only once already is. Returns null if it was
+     * deleted, is no longer snoozed until then, or if it is too late. In that last case the snooze
+     * stays stored, and [rescheduleAll] returns the alarm as missed.
+     */
+    suspend fun onSnoozeDue(id: Long, dueAt: Long): Alarm? = write {
+        val snoozed = rings().find { it.alarmId == id } as? Ring.Snoozed ?: return@write null
+        val stored = alarmDao.getAlarm(id)
+        if (stored == null) {
+            ringStore.remove(id)
+            return@write null
+        }
+        val now = nowMillis()
+        val lateBy = now - dueAt
+        if (snoozed.until != dueAt || lateBy < -MAX_EARLY_MILLIS) {
+            scheduler.scheduleSnooze(id, snoozed.until)
+            return@write null
+        }
+        if (lateBy > MAX_LATE_MILLIS) return@write null
+        val alarm = stored.toAlarm()
+        ringStore.put(Ring.Ringing(id, since = now))
+        alarm
+    }
+
+    /** Ends the snooze of the alarm [id]. Does nothing if it is not snoozed. */
+    suspend fun cancelSnooze(id: Long) = write {
+        if (rings().any { it.alarmId == id && it is Ring.Snoozed }) forgetRing(id)
+    }
+
+    private suspend fun rings(): List<Ring> = ringStore.getRingsStream().first()
+
+    private suspend fun ringing(): List<Ring.Ringing> = rings().filterIsInstance<Ring.Ringing>()
+
+    /** Also what was cut off while ringing, which [rescheduleAll] stores as snoozed until then. */
+    private suspend fun ringingOrDue(): List<Ring> {
+        val now = nowMillis()
+        return rings().filter { it is Ring.Ringing || it is Ring.Snoozed && it.until <= now }
+    }
+
+    /** Stops the alarm [id] if it is ringing, and ends its snooze. */
+    private suspend fun forgetRing(id: Long) {
+        ringStore.remove(id)
+        scheduler.cancelSnooze(id)
     }
 
     /**
@@ -171,8 +280,11 @@ class RoomAlarmRepository(
      *
      * With [clockChanged] they wait for their next time instead. Their moment may not have come yet:
      * a phone without battery can start with an old date, which is corrected later.
+     *
+     * Snoozed alarms, and those cut off while ringing, continue too. Returns the ones for which it is
+     * too late, because the user missed them.
      */
-    suspend fun rescheduleAll(clockChanged: Boolean = false) = write {
+    suspend fun rescheduleAll(clockChanged: Boolean = false): List<Alarm> = write {
         val now = now()
         val nowMillis = now.toInstant().toEpochMilli()
         alarmDao.getEnabledAlarms().forEach { stored ->
@@ -186,6 +298,36 @@ class RoomAlarmRepository(
                 else -> nextRingAt(alarm.time, alarm.days, now, stored.skippedDate)
             }
             setNextRing(alarm.id, nextRingAt)
+        }
+        restoreRings(nowMillis)
+    }
+
+    /**
+     * Schedules the snoozes again, and rings again what was cut off when the process died or the
+     * phone restarted. Forgets and returns the alarms for which it is too late.
+     *
+     * A changed clock makes no difference here: a snooze is never longer than [SNOOZE_MILLIS], and
+     * one that seems too old is returned as missed, not silently moved like a regular ring.
+     */
+    private suspend fun restoreRings(now: Long): List<Alarm> {
+        val isRingingNow = isRingingNow()
+        return rings().mapNotNull { ring ->
+            if (ring is Ring.Ringing && isRingingNow) return@mapNotNull null
+            val dueAt = when (ring) {
+                is Ring.Ringing -> now.takeIf { now - ring.since <= RING_LIMIT_MILLIS }
+                // The clock may have gone back since then.
+                is Ring.Snoozed -> minOf(ring.until, now + SNOOZE_MILLIS)
+                    .takeIf { now - it <= MAX_LATE_MILLIS }
+            }
+            val stored = alarmDao.getAlarm(ring.alarmId)
+            if (stored == null || dueAt == null) {
+                forgetRing(ring.alarmId)
+                stored?.toAlarm()
+            } else {
+                ringStore.put(Ring.Snoozed(ring.alarmId, until = dueAt))
+                scheduler.scheduleSnooze(ring.alarmId, dueAt)
+                null
+            }
         }
     }
 
@@ -213,7 +355,8 @@ class RoomAlarmRepository(
 
     /**
      * Applies [changes] to every alarm of a label. An alarm that stays on with the same days keeps
-     * its due time, because it may be due already and about to ring.
+     * its due time, because it may be due already and about to ring. Turning the alarms off or changing
+     * their days also ends their rings and snoozes, even for a one-time alarm that is off already.
      */
     private suspend fun changeAlarms(labelId: Long, changes: LabelChanges) {
         val now = now()
@@ -235,6 +378,9 @@ class RoomAlarmRepository(
                         .also { dueAt -> scheduling += { schedule(id, dueAt) } }
                 }
             }
+            if (changes.isEnabled == false || old.days != changed.alarm.days) {
+                scheduling += { forgetRing(id) }
+            }
             // With a new due time, the day to skip no longer counts.
             val skippedDate = old.skippedDate.takeIf { nextRingAt == old.nextRingAt }
             alarmDao.update(changed.alarm.copy(nextRingAt = nextRingAt, skippedDate = skippedDate))
@@ -248,6 +394,8 @@ class RoomAlarmRepository(
         after: ZonedDateTime = now(),
         skippedDate: LocalDate? = null,
     ): Long = nextRing(time, days, after, skippedDate).toInstant().toEpochMilli()
+
+    private fun nowMillis(): Long = now().toInstant().toEpochMilli()
 
     private val AlarmWithLabel.skippedDate: LocalDate?
         get() = alarm.skippedDate?.let(LocalDate::ofEpochDay)
@@ -284,6 +432,12 @@ class RoomAlarmRepository(
         withContext(NonCancellable) { database.withWriteTransaction { block() } }
 
     companion object {
+        /** How long a snoozed alarm waits to ring again. */
+        val SNOOZE_MILLIS = Duration.ofMinutes(10).toMillis()
+
+        /** An alarm that nobody answers stops after this. */
+        val RING_LIMIT_MILLIS = Duration.ofMinutes(10).toMillis()
+
         /** Later than this, for example after the phone was off, an alarm no longer rings. */
         private val MAX_LATE_MILLIS = Duration.ofMinutes(10).toMillis()
 
@@ -294,10 +448,12 @@ class RoomAlarmRepository(
         fun create(context: Context) = RoomAlarmRepository(
             database = FonkyWatchDatabase.getInstance(context),
             scheduler = PhoneAlarmScheduler(context),
+            ringStore = DataStoreRingStore.getInstance(context),
             getNoticeLead = {
                 DataStoreSettingsRepository(context.applicationContext.settingsDataStore)
                     .getSettingsStream().first().upcomingNotice.lead
             },
+            isRingingNow = { RingHandover.isRinging },
         )
     }
 }

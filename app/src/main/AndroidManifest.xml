@@ -9,6 +9,11 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:allowBackup="true"
@@ -33,6 +38,16 @@
             </intent-filter>
         </activity>
 
+        <!-- Its own task, so that closing it over the lock screen never shows the rest of the app. -->
+        <activity
+            android:name=".ui.ringing.RingingActivity"
+            android:configChanges="uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity="${applicationId}.ringing"
+            android:theme="@style/Theme.FonkyWatch" />
+
         <!-- Lets AppCompat store the language chosen in the app below Android 13. -->
         <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
@@ -43,11 +58,20 @@
                 android:value="true" />
         </service>
 
+        <!-- Android allows this type to apps that can schedule exact alarms. -->
+        <service
+            android:name=".alarms.RingingService"
+            android:exported="false"
+            android:foregroundServiceType="systemExempted" />
+
         <receiver
             android:name=".alarms.AlarmReceiver"
             android:exported="false" />
         <receiver
             android:name=".alarms.AlarmNoticeReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".alarms.RingActionReceiver"
             android:exported="false" />
         <!-- The system's broadcasts arrive even if it is not exported. -->
         <receiver

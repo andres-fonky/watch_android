@@ -2,10 +2,7 @@ package com.ynk.software.fonkywatch.ui.settings
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -16,6 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.ynk.software.fonkywatch.alarms.UpcomingAlarmNotifier
+import com.ynk.software.fonkywatch.ui.notificationSettings
+import com.ynk.software.fonkywatch.ui.openPhoneSettings
 
 /** Whether the phone lets the app announce the alarms, and how to ask for it. */
 internal class NotificationAccess(
@@ -52,19 +51,8 @@ internal fun rememberNotificationAccess(): NotificationAccess {
                 launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         },
-        onOpenPhoneSettings = { context.startActivity(notificationSettings(context)) },
+        onOpenPhoneSettings = { context.openPhoneSettings(notificationSettings(context)) },
     )
 }
 
 private fun Context.canNotify() = UpcomingAlarmNotifier(this).isAllowed()
-
-private fun notificationSettings(context: Context): Intent =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-    } else {
-        Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", context.packageName, null),
-        )
-    }
