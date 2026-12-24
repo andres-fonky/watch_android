@@ -2,6 +2,17 @@
     <string name="app_name" translatable="false">FonkyWatch</string>
     <string name="alarms_title">Alarms</string>
     <string name="stopwatch_title">Stopwatch</string>
+    <!-- The buttons of the stopwatch. -->
+    <string name="action_start">Start</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_lap">Lap</string>
+    <string name="action_reset">Reset</string>
+    <!-- The columns of the list of laps: the number of the lap, its own time and the total. -->
+    <string name="stopwatch_lap">Lap</string>
+    <string name="stopwatch_lap_time">Time</string>
+    <string name="stopwatch_lap_total">Total</string>
+    <!-- What TalkBack reads for a lap: its number, its own time and the total. -->
+    <string name="stopwatch_lap_description">Lap %1$d: %2$s. Total: %3$s</string>
     <string name="timer_title">Timer</string>
     <string name="clock_title">Clock</string>
     <string name="day_monday">Monday</string>

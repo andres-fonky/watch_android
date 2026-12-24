@@ -1,6 +1,14 @@
 <resources>
     <string name="alarms_title">Alarmas</string>
     <string name="stopwatch_title">Cronómetro</string>
+    <string name="action_start">Iniciar</string>
+    <string name="action_pause">Pausar</string>
+    <string name="action_lap">Vuelta</string>
+    <string name="action_reset">Reiniciar</string>
+    <string name="stopwatch_lap">Vuelta</string>
+    <string name="stopwatch_lap_time">Tiempo</string>
+    <string name="stopwatch_lap_total">Total</string>
+    <string name="stopwatch_lap_description">Vuelta %1$d: %2$s. Total: %3$s</string>
     <string name="timer_title">Temporizador</string>
     <string name="clock_title">Reloj</string>
     <string name="day_monday">Lunes</string>

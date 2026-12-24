@@ -4,12 +4,15 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
@@ -24,8 +27,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.AppSettings
+import com.ynk.software.fonkywatch.data.DataStoreStopwatchRepository
 import com.ynk.software.fonkywatch.data.StartScreen
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -121,6 +126,41 @@ class FonkyWatchAppTest {
             Espresso.pressBack()
         }
     }
+
+    /** With the stopwatch of the app, which is left at zero. */
+    @Test
+    fun stopwatch_keepsRunningWhileOtherScreensAreShown() {
+        resetStopwatch()
+        try {
+            setApp(AppSettings(startScreen = StartScreen.STOPWATCH))
+            waitForButton(R.string.action_start).performClick()
+            waitForButton(R.string.action_pause)
+
+            option(R.string.clock_title).performClick()
+            button(R.string.action_pause).assertDoesNotExist()
+            option(R.string.stopwatch_title).performClick()
+
+            waitForButton(R.string.action_pause).assertIsDisplayed()
+        } finally {
+            resetStopwatch()
+        }
+    }
+
+    private fun resetStopwatch() = runBlocking {
+        val repository = DataStoreStopwatchRepository.getInstance(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+        )
+        repository.pause(at = 0)
+        repository.reset()
+    }
+
+    private fun waitForButton(@StringRes name: Int): SemanticsNodeInteraction {
+        composeRule.waitUntil(5_000) { button(name).isDisplayed() }
+        return button(name)
+    }
+
+    private fun button(@StringRes name: Int) =
+        composeRule.onNode(hasText(text(name)) and hasClickAction())
 
     private fun moreOptions() =
         composeRule.onNodeWithContentDescription(text(R.string.more_options))
