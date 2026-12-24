@@ -24,12 +24,14 @@ import kotlinx.coroutines.flow.stateIn
 /**
  * @property alarms the ringing alarms, the oldest ring first.
  * @property isUnknownRinging whether something rings that is not in [alarms], as the storage failed.
+ * @property canSnooze whether Snooze does something: some alarm is not at its limit of snoozes.
  */
 data class RingingUiState(
     val alarms: List<Alarm> = emptyList(),
     val settings: AppSettings = AppSettings(),
     val isLoading: Boolean = true,
     val isUnknownRinging: Boolean = false,
+    val canSnooze: Boolean = true,
 ) {
     /** Whether there is nothing to show any more. */
     val isOver: Boolean get() = !isLoading && alarms.isEmpty() && !isUnknownRinging
@@ -51,6 +53,7 @@ class RingingViewModel(
             settings = settings,
             isLoading = false,
             isUnknownRinging = isUnknownRinging,
+            canSnooze = isUnknownRinging || ringing.any { it.canSnooze },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RingingUiState())
 

@@ -5,11 +5,11 @@ import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.ynk.software.fonkywatch.data.database.FonkyWatchDatabase
 import java.time.DayOfWeek
-import java.time.Duration
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -31,12 +31,12 @@ class AlarmSchedulingTest {
         .setDriver(AndroidSQLiteDriver())
         .build()
     private val scheduler = FakeAlarmScheduler()
-    private var noticeLead: Duration? = null
+    private val settings = MutableStateFlow(AppSettings())
 
     // A Wednesday.
     private var now = at("2026-07-15T06:00")
     private val repository =
-        RoomAlarmRepository(database, scheduler, FakeRingStore(), { noticeLead }) { now }
+        RoomAlarmRepository(database, scheduler, FakeRingStore(), settings) { now }
 
     private val once = NewAlarm(LocalTime.of(7, 0))
     private val weekly = once.copy(days = setOf(DayOfWeek.WEDNESDAY))
@@ -349,7 +349,7 @@ class AlarmSchedulingTest {
 
     @Test
     fun notice_isScheduledBeforeEachRing_onlyIfThereIsTime() = runTest {
-        noticeLead = Duration.ofMinutes(30)
+        settings.value = AppSettings(upcomingNotice = UpcomingNotice.THIRTY_MINUTES)
         val id = repository.addAlarm(weekly).id
         assertEquals(mapOf(id to millis("2026-07-15T06:30")), scheduler.notices)
 
@@ -362,7 +362,7 @@ class AlarmSchedulingTest {
         repository.onAlarmFired(id, today)
         assertEquals(mapOf(id to millis("2026-07-22T06:30")), scheduler.notices)
 
-        noticeLead = null
+        settings.value = AppSettings(upcomingNotice = UpcomingNotice.NONE)
         repository.rescheduleAll()
         assertEquals(emptyMap<Long, Long>(), scheduler.notices)
     }
@@ -372,7 +372,7 @@ class AlarmSchedulingTest {
         val alarm = repository.addAlarm(weekly)
         assertNull(repository.onNoticeDue(alarm.id, today))
 
-        noticeLead = Duration.ofHours(1)
+        settings.value = AppSettings(upcomingNotice = UpcomingNotice.ONE_HOUR)
         assertEquals(alarm, repository.onNoticeDue(alarm.id, today))
         assertNull(repository.onNoticeDue(alarm.id, tomorrow))
         assertNull(repository.onNoticeDue(99, today))
@@ -466,7 +466,7 @@ class AlarmSchedulingTest {
 
     @Test
     fun restoredAlarm_isScheduledAgain_withItsNotice() = runTest {
-        noticeLead = Duration.ofMinutes(30)
+        settings.value = AppSettings(upcomingNotice = UpcomingNotice.THIRTY_MINUTES)
         val id = repository.addAlarm(weekly).id
         val deleted = delete(id)
         assertEquals(emptyMap<Long, Long>(), scheduler.scheduled)
@@ -491,7 +491,7 @@ class AlarmSchedulingTest {
 
     @Test
     fun restoredAlarm_thatWasOff_isNotScheduled() = runTest {
-        noticeLead = Duration.ofMinutes(30)
+        settings.value = AppSettings(upcomingNotice = UpcomingNotice.THIRTY_MINUTES)
         val id = repository.addAlarm(weekly).id
         repository.setEnabled(id, enabled = false)
 

@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -15,6 +16,8 @@ import android.util.Log
 import androidx.core.net.toUri
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.Vibration
+import java.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -35,12 +38,15 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * A sound that is gone, fails or takes too long is replaced by the phone's alarm sound, and that one
  * by a generated tone. Only [AlarmSound.Silent] is silent. Call it from one thread.
+ *
+ * It never changes the phone's alarm volume, which is the most that a rising volume reaches.
  */
 class AlarmSoundPlayer internal constructor(
     context: Context,
     private val dispatcher: CoroutineDispatcher,
     private val openSound: (Context, Uri) -> Playback,
     private val openTone: () -> Playback,
+    private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
 ) {
     constructor(context: Context) : this(context, Dispatchers.IO, ::SoundPlayback, ::TonePlayback)
 
@@ -53,12 +59,20 @@ class AlarmSoundPlayer internal constructor(
     private var session: Session? = null
     private var focusRequest: AudioFocusRequest? = null
 
-    /** What already plays goes on without a cut. Only what is different starts again. */
-    fun play(sound: AlarmSound, vibration: Vibration) {
+    /** From the first sound until [stop], whatever sounds meanwhile. */
+    private var rise: Rise? = null
+
+    /**
+     * What already plays goes on without a cut. Only what is different starts again.
+     *
+     * The volume of the sound takes [rise] to become full. Another sound goes on from the volume of
+     * the last one, and a different [rise] only counts after [stop]. The vibration does not rise.
+     */
+    fun play(sound: AlarmSound, vibration: Vibration, rise: Duration = Duration.ZERO) {
         if (sound != this.sound) {
             stopSound()
             this.sound = sound
-            startSound(sound)
+            startSound(sound, rise)
         }
         if (vibration != this.vibration) {
             stopVibration()
@@ -70,6 +84,7 @@ class AlarmSoundPlayer internal constructor(
     /** At once, also if the sound is still being opened. It can [play] again later. */
     fun stop() {
         stopSound()
+        rise = null
         stopVibration()
     }
 
@@ -78,7 +93,7 @@ class AlarmSoundPlayer internal constructor(
         if (vibration != Vibration.NONE) startVibration(vibration)
     }
 
-    private fun startSound(sound: AlarmSound) {
+    private fun startSound(sound: AlarmSound, riseTime: Duration) {
         val phoneDefault = { openSound(appContext, phoneAlarmSound()) }
         val sources = when (sound) {
             AlarmSound.Silent -> return
@@ -87,7 +102,8 @@ class AlarmSoundPlayer internal constructor(
                 listOf({ openSound(appContext, sound.uri.toUri()) }, phoneDefault, openTone)
         }
         ignoringFailures { requestFocus() }
-        session = Session(sources).also { it.start() }
+        val rise = rise ?: Rise(riseTime.toMillis()).also { rise = it }
+        session = Session(sources, rise).also { it.start() }
     }
 
     private fun stopSound() {
@@ -127,11 +143,17 @@ class AlarmSoundPlayer internal constructor(
     }
 
     /** One sound with its replacements, from when it starts until it is stopped. */
-    private inner class Session(private val sources: List<() -> Playback>) {
+    private inner class Session(
+        private val sources: List<() -> Playback>,
+        private val rise: Rise,
+    ) {
 
         private var job: Job? = null
         private var isStopped = false
         private var playback: Playback? = null
+
+        /** Whether [playback] started with less than the full volume. */
+        private var isQuiet = false
 
         fun start() {
             job = scope.launch {
@@ -154,7 +176,12 @@ class AlarmSoundPlayer internal constructor(
                     Log.w(TAG, "The sound takes too long")
                     return
                 }
-                if (startUnlessStopped(opened) { failure.complete(Unit) }) failure.await()
+                if (startUnlessStopped(opened) { failure.complete(Unit) }) {
+                    while (!failure.isCompleted && raiseVolume(opened)) {
+                        withTimeoutOrNull(RISE_STEP) { failure.await() }
+                    }
+                    failure.await()
+                }
                 Log.w(TAG, "The sound stopped by itself")
             } catch (e: CancellationException) {
                 throw e
@@ -171,8 +198,43 @@ class AlarmSoundPlayer internal constructor(
         private fun startUnlessStopped(opened: Playback, onFailure: () -> Unit): Boolean {
             if (isStopped) return false
             playback = opened
+            isQuiet = startQuietly(opened)
             opened.start(onFailure)
+            rise.begin()
             return true
+        }
+
+        /** A new one has the full volume, and keeps it if it does not have to rise or if this fails. */
+        private fun startQuietly(opened: Playback): Boolean {
+            val gain = rise.gain()
+            if (gain == FULL_GAIN) return false
+            return try {
+                opened.setVolume(gain)
+                true
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "The volume cannot rise", e)
+                rise.skip()
+                false
+            }
+        }
+
+        /**
+         * Returns whether it has to be called again. If the volume cannot change it tries the full
+         * one, and if that also fails it throws, because another sound is better than a quiet alarm.
+         */
+        @Synchronized
+        private fun raiseVolume(raised: Playback): Boolean {
+            if (isStopped || playback !== raised || !isQuiet) return false
+            val gain = rise.gain()
+            try {
+                raised.setVolume(gain)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "The volume cannot rise", e)
+                rise.skip()
+                raised.setVolume(FULL_GAIN)
+                return false
+            }
+            return gain < FULL_GAIN
         }
 
         /** Does not wait for the coroutine, which could be busy opening a file. */
@@ -188,6 +250,33 @@ class AlarmSoundPlayer internal constructor(
         private fun release(released: Playback) {
             if (playback === released) playback = null
             ignoringFailures { released.release() }
+        }
+    }
+
+    /** How the volume rises for [millis]. The session that sounds uses it under its own lock. */
+    private inner class Rise(private val millis: Long) {
+
+        /** Null until something sounds. */
+        private var startedAt: Long? = null
+        private var isSkipped = false
+
+        /** Only the first time counts. */
+        fun begin() {
+            if (startedAt == null) startedAt = elapsedRealtime()
+        }
+
+        /** Full volume from now on. */
+        fun skip() {
+            isSkipped = true
+        }
+
+        fun gain(): Float {
+            if (isSkipped) return FULL_GAIN
+            val elapsed = startedAt?.let { elapsedRealtime() - it } ?: 0
+            if (elapsed >= millis) return FULL_GAIN
+            // Squared, because the ear notices the first steps more than the last ones.
+            val part = elapsed.coerceAtLeast(0).toFloat() / millis
+            return FIRST_GAIN + (FULL_GAIN - FIRST_GAIN) * part * part
         }
     }
 
@@ -241,6 +330,9 @@ class AlarmSoundPlayer internal constructor(
         private const val REPEAT_FROM_START = 0
         private val OPEN_TIMEOUT = 5.seconds
         private val RETRY_DELAY = 2.seconds
+        private val RISE_STEP = 100.milliseconds
+        private const val FIRST_GAIN = 0.02f
+        private const val FULL_GAIN = 1f
 
         val ALARM_AUDIO: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)

@@ -64,6 +64,12 @@ class DataStoreSettingsRepository(
             newAlarmSound = toNewAlarmSound() ?: initial.newAlarmSound,
             newAlarmVibration = entryNamed(this[NEW_ALARM_VIBRATION], initial.newAlarmVibration),
             upcomingNotice = entryNamed(this[UPCOMING_NOTICE], initial.upcomingNotice),
+            snoozeTime = entryNamed(this[SNOOZE_TIME], initial.snoozeTime),
+            snoozeLimit = entryNamed(this[SNOOZE_LIMIT], initial.snoozeLimit),
+            ringLimit = entryNamed(this[RING_LIMIT], initial.ringLimit),
+            volumeRise = entryNamed(this[VOLUME_RISE], initial.volumeRise),
+            volumeButtons = entryNamed(this[VOLUME_BUTTONS], initial.volumeButtons),
+            faceDown = entryNamed(this[FACE_DOWN], initial.faceDown),
             hasAskedNotifications = this[HAS_ASKED_NOTIFICATIONS] ?: initial.hasAskedNotifications,
         )
     }
@@ -76,6 +82,12 @@ class DataStoreSettingsRepository(
         this[START_SCREEN] = settings.startScreen.name
         this[NEW_ALARM_VIBRATION] = settings.newAlarmVibration.name
         this[UPCOMING_NOTICE] = settings.upcomingNotice.name
+        this[SNOOZE_TIME] = settings.snoozeTime.name
+        this[SNOOZE_LIMIT] = settings.snoozeLimit.name
+        this[RING_LIMIT] = settings.ringLimit.name
+        this[VOLUME_RISE] = settings.volumeRise.name
+        this[VOLUME_BUTTONS] = settings.volumeButtons.name
+        this[FACE_DOWN] = settings.faceDown.name
         this[HAS_ASKED_NOTIFICATIONS] = settings.hasAskedNotifications
 
         remove(NEW_ALARM_SOUND_URI)
@@ -116,6 +128,12 @@ class DataStoreSettingsRepository(
         val NEW_ALARM_SOUND_NAME = stringPreferencesKey("new_alarm_sound_name")
         val NEW_ALARM_VIBRATION = stringPreferencesKey("new_alarm_vibration")
         val UPCOMING_NOTICE = stringPreferencesKey("upcoming_notice")
+        val SNOOZE_TIME = stringPreferencesKey("snooze_time")
+        val SNOOZE_LIMIT = stringPreferencesKey("snooze_limit")
+        val RING_LIMIT = stringPreferencesKey("ring_limit")
+        val VOLUME_RISE = stringPreferencesKey("volume_rise")
+        val VOLUME_BUTTONS = stringPreferencesKey("volume_buttons")
+        val FACE_DOWN = stringPreferencesKey("face_down")
         val HAS_ASKED_NOTIFICATIONS = booleanPreferencesKey("has_asked_notifications")
 
         const val SOUND_PHONE = "phone"

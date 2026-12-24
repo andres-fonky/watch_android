@@ -16,6 +16,12 @@ internal interface Playback {
     /** Repeats until [release]. Calls [onFailure] if it stops before that. */
     fun start(onFailure: () -> Unit)
 
+    /**
+     * From 0 to 1, where 1 is the phone's alarm volume and what it starts with. Throws if it cannot
+     * change it.
+     */
+    fun setVolume(gain: Float)
+
     /** Stops at once. It can be called more than once. */
     fun release()
 }
@@ -45,6 +51,8 @@ internal class SoundPlayback(context: Context, uri: Uri) : Playback {
         player.setOnCompletionListener { onFailure() }
         player.start()
     }
+
+    override fun setVolume(gain: Float) = player.setVolume(gain, gain)
 
     override fun release() = player.release()
 }
@@ -77,6 +85,9 @@ internal class TonePlayback : Playback {
     }
 
     override fun start(onFailure: () -> Unit) = track.play()
+
+    override fun setVolume(gain: Float) =
+        check(track.setVolume(gain) == AudioTrack.SUCCESS) { "The volume cannot change" }
 
     override fun release() = track.release()
 

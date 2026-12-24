@@ -1,6 +1,7 @@
 package com.ynk.software.fonkywatch.ui.settings
 
 import androidx.activity.compose.setContent
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -21,8 +22,15 @@ import com.ynk.software.fonkywatch.MainActivity
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.DataStoreSettingsRepository
+import com.ynk.software.fonkywatch.data.FaceDownAction
+import com.ynk.software.fonkywatch.data.RingLimit
+import com.ynk.software.fonkywatch.data.SnoozeLimit
+import com.ynk.software.fonkywatch.data.SnoozeTime
 import com.ynk.software.fonkywatch.data.UpcomingNotice
+import com.ynk.software.fonkywatch.data.VolumeButtonAction
+import com.ynk.software.fonkywatch.data.VolumeRise
 import com.ynk.software.fonkywatch.data.settingsDataStore
+import com.ynk.software.fonkywatch.ui.alarms.AlarmProblem
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -106,27 +114,137 @@ class SettingsScreenTest {
             UpcomingNotice.ONE_HOUR to true,
             UpcomingNotice.NONE to false,
         ).forEach { (notice, canNotify) ->
-            composeRule.activity.runOnUiThread {
-                composeRule.activity.setContent {
-                    SettingsScreen(
-                        uiState = SettingsUiState(
-                            settings = AppSettings(upcomingNotice = notice),
-                            isLoading = false,
-                        ),
-                        canNotify = canNotify,
-                        onListClick = {},
-                        onAlarmVolumeChange = {},
-                        onOpenNotificationSettings = {},
-                        onBack = {},
-                    )
-                }
-            }
-            composeRule.waitForIdle()
+            showScreen(AppSettings(upcomingNotice = notice), canNotify = canNotify)
             isShown += composeRule.onAllNodes(hasText(text(R.string.settings_notifications_off)))
                 .fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(listOf(true, false, false), isShown)
     }
+
+    @Test
+    fun ringingSettings_areBelowTheNotice_inOrder() {
+        showScreen(AppSettings())
+
+        val tops = listOf(
+            R.string.settings_upcoming_notice,
+            R.string.settings_snooze_time,
+            R.string.settings_snooze_limit,
+            R.string.settings_ring_limit,
+            R.string.settings_volume_rise,
+            R.string.settings_volume_buttons,
+            R.string.settings_face_down,
+            R.string.settings_notification_permission,
+            R.string.settings_full_screen_permission,
+        ).map { name ->
+            composeRule.onNode(hasText(text(name)) and hasClickAction())
+                .fetchSemanticsNode().positionInRoot.y
+        }
+        assertEquals(tops.sorted().distinct(), tops)
+    }
+
+    @Test
+    fun ringingSettings_areStored() {
+        choose(R.string.settings_snooze_time, minutes(10), minutes(20))
+        choose(
+            R.string.settings_snooze_limit,
+            text(R.string.settings_snooze_limit_none),
+            quantity(R.plurals.settings_snooze_limit_times, 1),
+        )
+        choose(
+            R.string.settings_ring_limit,
+            minutes(10),
+            text(R.string.settings_ring_limit_never),
+        )
+        choose(
+            R.string.settings_volume_rise,
+            text(R.string.settings_volume_rise_none),
+            quantity(R.plurals.settings_seconds, 30),
+        )
+        choose(
+            R.string.settings_volume_buttons,
+            text(R.string.settings_volume_buttons_volume),
+            text(R.string.action_snooze),
+        )
+        choose(
+            R.string.settings_face_down,
+            text(R.string.settings_face_down_nothing),
+            text(R.string.action_stop),
+        )
+
+        assertEquals(
+            AppSettings(
+                snoozeTime = SnoozeTime.TWENTY_MINUTES,
+                snoozeLimit = SnoozeLimit.ONCE,
+                ringLimit = RingLimit.NEVER,
+                volumeRise = VolumeRise.THIRTY_SECONDS,
+                volumeButtons = VolumeButtonAction.SNOOZE,
+                faceDown = FaceDownAction.STOP,
+            ),
+            runBlocking { repository.getSettingsStream().first() },
+        )
+    }
+
+    @Test
+    fun permissions_sayWhetherTheyAreAllowed_andOpenTheirOwnScreen() {
+        val notifications = R.string.settings_notification_permission
+        val fullScreen = R.string.settings_full_screen_permission
+        val allowed = text(R.string.settings_permission_allowed)
+        val notAllowed = text(R.string.settings_permission_not_allowed)
+        val opened = mutableListOf<AlarmProblem>()
+
+        showScreen(AppSettings(), canNotifyRinging = false, onPermissionClick = { opened += it })
+        row(notifications).assertTextEquals(text(notifications), notAllowed).performClick()
+        row(fullScreen).assertTextEquals(text(fullScreen), allowed).performClick()
+        assertEquals(listOf(AlarmProblem.NOTIFICATIONS, AlarmProblem.FULL_SCREEN), opened)
+
+        showScreen(AppSettings(), canUseFullScreen = false)
+        row(notifications).assertTextEquals(text(notifications), allowed)
+        row(fullScreen).assertTextEquals(text(fullScreen), notAllowed)
+    }
+
+    /** Only the stateless screen, instead of the app. */
+    private fun showScreen(
+        settings: AppSettings,
+        canNotify: Boolean = true,
+        canNotifyRinging: Boolean = true,
+        canUseFullScreen: Boolean = true,
+        onPermissionClick: (AlarmProblem) -> Unit = {},
+    ) {
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContent {
+                SettingsScreen(
+                    uiState = SettingsUiState(settings = settings, isLoading = false),
+                    canNotify = canNotify,
+                    canNotifyRinging = canNotifyRinging,
+                    canUseFullScreen = canUseFullScreen,
+                    onListClick = {},
+                    onAlarmVolumeChange = {},
+                    onOpenNotificationSettings = {},
+                    onPermissionClick = onPermissionClick,
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    /** Opens the [list], which has [before], chooses [after] and closes it. */
+    private fun choose(@StringRes list: Int, before: String, after: String) {
+        row(list).assertTextEquals(text(list), before).performClick()
+        option(before).assertIsSelected()
+        option(after).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(isSelected() and hasText(after))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(text(R.string.action_close)).performClick()
+        row(list).assertTextEquals(text(list), after)
+    }
+
+    private fun minutes(count: Int) = quantity(R.plurals.settings_minutes, count)
+
+    private fun quantity(@PluralsRes id: Int, count: Int): String =
+        composeRule.activity.resources.getQuantityString(id, count, count)
 
     private fun row(@StringRes name: Int) =
         composeRule.onNode(hasText(text(name)) and hasClickAction()).performScrollTo()

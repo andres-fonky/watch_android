@@ -123,6 +123,33 @@
     <string name="settings_upcoming_notice_30">30 minutes before</string>
     <string name="settings_upcoming_notice_60">1 hour before</string>
     <string name="settings_notifications_off">The phone does not allow notifications from this app. Tap to change it.</string>
+    <string name="settings_snooze_time">Snooze time</string>
+    <plurals name="settings_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <string name="settings_snooze_limit">Snooze limit</string>
+    <plurals name="settings_snooze_limit_times">
+        <item quantity="one">Once</item>
+        <item quantity="other">%d times</item>
+    </plurals>
+    <string name="settings_snooze_limit_none">No limit</string>
+    <string name="settings_ring_limit">Stop by itself if unanswered</string>
+    <string name="settings_ring_limit_never">Never</string>
+    <string name="settings_volume_rise">Raise the volume gradually</string>
+    <string name="settings_volume_rise_none">No</string>
+    <plurals name="settings_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+    <string name="settings_volume_buttons">Volume buttons while ringing</string>
+    <string name="settings_volume_buttons_volume">Change the volume</string>
+    <string name="settings_face_down">Turning the phone face down while ringing</string>
+    <string name="settings_face_down_nothing">Nothing</string>
+    <string name="settings_notification_permission">Notification permission</string>
+    <string name="settings_full_screen_permission">Full screen permission</string>
+    <string name="settings_permission_allowed">Allowed</string>
+    <string name="settings_permission_not_allowed">Not allowed</string>
     <string name="upcoming_alarm_channel">Upcoming alarms</string>
     <string name="upcoming_alarm_title">Upcoming alarm</string>
     <!-- The time of the alarm and its label. -->

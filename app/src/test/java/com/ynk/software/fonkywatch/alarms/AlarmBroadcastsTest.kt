@@ -15,6 +15,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import androidx.core.net.toUri
 import com.ynk.software.fonkywatch.MainActivity
+import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.DataStoreRingStore
 import com.ynk.software.fonkywatch.data.DataStoreSettingsRepository
 import com.ynk.software.fonkywatch.data.NewAlarm
@@ -27,7 +28,6 @@ import com.ynk.software.fonkywatch.data.database.StoredSoundType
 import com.ynk.software.fonkywatch.data.database.toEntity
 import com.ynk.software.fonkywatch.data.settingsDataStore
 import java.time.DayOfWeek
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -38,6 +38,7 @@ import java.util.TimeZone
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -67,7 +68,7 @@ class AlarmBroadcastsTest {
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private val phoneZone = TimeZone.getDefault()
     private lateinit var database: FonkyWatchDatabase
-    private var noticeLead: Duration? = null
+    private var settings = AppSettings()
 
     /** The minute that has just started, so an alarm for it is due and less than a minute late. */
     private lateinit var due: ZonedDateTime
@@ -310,7 +311,7 @@ class AlarmBroadcastsTest {
 
     private suspend fun setNotice(notice: UpcomingNotice) {
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        noticeLead = notice.lead
+        settings = AppSettings(upcomingNotice = notice)
         DataStoreSettingsRepository(context.settingsDataStore)
             .updateSettings { copy(upcomingNotice = notice) }
     }
@@ -324,7 +325,7 @@ class AlarmBroadcastsTest {
             database = database,
             scheduler = PhoneAlarmScheduler(context),
             ringStore = DataStoreRingStore.getInstance(context),
-            getNoticeLead = { noticeLead },
+            settings = flowOf(settings),
             now = { now },
         )
 

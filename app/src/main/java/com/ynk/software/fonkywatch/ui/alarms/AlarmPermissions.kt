@@ -178,19 +178,18 @@ private fun Context.canScheduleExactAlarms(): Boolean =
         Build.VERSION.SDK_INT > Build.VERSION_CODES.S_V2 ||
         getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
-private fun Context.canShowRingingNotification(): Boolean {
+internal fun Context.canShowRingingNotification(): Boolean {
     val manager = NotificationManagerCompat.from(this)
     return manager.areNotificationsEnabled() &&
         manager.getNotificationChannelCompat(RingingNotifier.CHANNEL_RINGING)?.importance !=
         NotificationManagerCompat.IMPORTANCE_NONE
 }
 
-private fun Context.canUseFullScreen(): Boolean =
+internal fun Context.canUseFullScreen(): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
         getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
 /** The phone's screen that solves this problem. */
-@VisibleForTesting
 internal fun AlarmProblem.settings(context: Context): Intent = when (this) {
     AlarmProblem.EXACT_ALARMS -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, context.packageUri())
