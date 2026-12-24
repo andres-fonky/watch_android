@@ -3,6 +3,7 @@ package com.ynk.software.fonkywatch.ui.alarms
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import com.ynk.software.fonkywatch.data.AlarmSound
+import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.Vibration
 import java.time.DayOfWeek
@@ -11,6 +12,8 @@ import java.time.LocalTime
 private const val PHONE_DEFAULT = "default"
 private const val SILENT = "silent"
 private const val CUSTOM = "custom"
+private const val SAVED_SOUND_SIZE = 3
+private const val DAY_SEPARATOR = ","
 
 /**
  * The window that is open, to create an alarm or to edit one.
@@ -23,37 +26,60 @@ internal data class OpenEditor(val alarmId: Long?, val initialDraft: NewAlarm)
 /** Keeps an alarm that is being edited after rotation and process death. */
 internal val NewAlarmSaver: Saver<NewAlarm, Any> = listSaver<NewAlarm, String?>(
     save = { alarm ->
-        val sound = alarm.sound
-        listOf(
-            alarm.time.toString(),
-            alarm.label,
-            alarm.vibration.name,
-            when (sound) {
-                AlarmSound.PhoneDefault -> PHONE_DEFAULT
-                AlarmSound.Silent -> SILENT
-                is AlarmSound.Custom -> CUSTOM
-            },
-            (sound as? AlarmSound.Custom)?.uri,
-            (sound as? AlarmSound.Custom)?.name,
-        ) + alarm.days.map { it.name }
+        listOf(alarm.time.toString(), alarm.label, alarm.vibration.name) +
+            alarm.sound.toSavable() +
+            alarm.days.map { it.name }
     },
     restore = { saved ->
         NewAlarm(
             time = LocalTime.parse(requireNotNull(saved[0])),
             label = saved[1],
             vibration = Vibration.valueOf(requireNotNull(saved[2])),
-            sound = when (saved[3]) {
-                SILENT -> AlarmSound.Silent
-                CUSTOM -> AlarmSound.Custom(
-                    uri = requireNotNull(saved[4]),
-                    name = requireNotNull(saved[5]),
-                )
-                else -> AlarmSound.PhoneDefault
-            },
-            days = saved.drop(6).map { DayOfWeek.valueOf(requireNotNull(it)) }.toSet(),
+            sound = requireNotNull(soundFromSavable(saved.subList(3, 3 + SAVED_SOUND_SIZE))),
+            days = saved.drop(3 + SAVED_SOUND_SIZE)
+                .map { DayOfWeek.valueOf(requireNotNull(it)) }
+                .toSet(),
         )
     },
 )
+
+/** Keeps the changes to the alarms of a label. Null days are not the same as no days. */
+internal val LabelChangesSaver: Saver<LabelChanges, Any> = listSaver<LabelChanges, String?>(
+    save = { changes ->
+        changes.sound.toSavable() +
+            changes.isEnabled?.toString() +
+            changes.days?.joinToString(DAY_SEPARATOR) { it.name }
+    },
+    restore = { saved ->
+        val (isEnabled, days) = saved.drop(SAVED_SOUND_SIZE)
+        LabelChanges(
+            isEnabled = isEnabled?.toBooleanStrict(),
+            days = days?.split(DAY_SEPARATOR)
+                ?.filter { it.isNotEmpty() }
+                ?.map(DayOfWeek::valueOf)
+                ?.toSet(),
+            sound = soundFromSavable(saved.take(SAVED_SOUND_SIZE)),
+        )
+    },
+)
+
+/** This sound, or null for none, as [SAVED_SOUND_SIZE] values for [soundFromSavable]. */
+private fun AlarmSound?.toSavable(): List<String?> = when (this) {
+    null -> listOf(null, null, null)
+    AlarmSound.PhoneDefault -> listOf(PHONE_DEFAULT, null, null)
+    AlarmSound.Silent -> listOf(SILENT, null, null)
+    is AlarmSound.Custom -> listOf(CUSTOM, uri, name)
+}
+
+private fun soundFromSavable(saved: List<String?>): AlarmSound? {
+    val (type, uri, name) = saved
+    return when (type) {
+        null -> null
+        SILENT -> AlarmSound.Silent
+        CUSTOM -> AlarmSound.Custom(uri = requireNotNull(uri), name = requireNotNull(name))
+        else -> AlarmSound.PhoneDefault
+    }
+}
 
 /** Keeps the open window. The empty list stands for none, and saves nothing. */
 internal val OpenEditorSaver: Saver<OpenEditor?, Any> = listSaver<OpenEditor?, Any?>(

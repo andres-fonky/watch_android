@@ -56,6 +56,7 @@ import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmSoundRepository
 import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.InMemoryAlarmRepository
+import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.TimeFormat
 import com.ynk.software.fonkywatch.data.Vibration
 import com.ynk.software.fonkywatch.ui.assertFillColor
@@ -763,7 +764,7 @@ class AlarmsScreenTest {
         setLabel("Gym")
         acceptTwiceInOneFrame()
         assertNoWindow()
-        composeRule.runOnIdle { assertEquals(listOf("Sport to Gym"), repository.changes) }
+        composeRule.runOnIdle { assertEquals(listOf("Sport to Gym"), repository.requests) }
 
         openLabel("Gym")
         button(R.string.action_delete).performClick()
@@ -771,8 +772,69 @@ class AlarmsScreenTest {
         clickInOneFrame(confirm, confirm)
         assertNoWindow()
         composeRule.runOnIdle {
-            assertEquals(listOf("Sport to Gym", "Gym deleted"), repository.changes)
+            assertEquals(listOf("Sport to Gym", "Gym deleted"), repository.requests)
         }
+    }
+
+    @Test
+    fun changesToTheAlarmsOfALabel_areSeenInTheList_withoutRenamingIt() {
+        val viewModel = setScreenWithAlarms(alarms = listOf(sportAlarm, workAlarm, bellsAlarm))
+        openLabels()
+        openLabel("Sport")
+
+        changeLabelAlarms()
+        button(R.string.action_accept).performClick()
+
+        assertNoWindow()
+        leaveLabels()
+        val days = setOf(DayOfWeek.SUNDAY)
+        val bells = bellsAlarm.copy(isEnabled = true, days = days, sound = AlarmSound.Silent)
+        val sport = sportAlarm.copy(isEnabled = true, days = days, sound = AlarmSound.Silent)
+        assertAlarms(viewModel, bells, workAlarm, sport)
+        assertShownAlarms(bells, workAlarm, sport)
+        repeat(3) { composeRule.onAllNodes(isToggleable())[it].assertIsOn() }
+        // Sport was on Mondays before.
+        day(R.string.day_monday).performClick()
+        assertShownAlarms(workAlarm)
+    }
+
+    @Test
+    fun cancelAfterChangingTheAlarmsOfALabel_changesNothing() {
+        val viewModel = setScreenWithAlarms(alarms = listOf(sportAlarm, workAlarm, bellsAlarm))
+        val stateBefore = composeRule.runOnIdle { viewModel.uiState.value }
+        openLabels()
+        openLabel("Sport")
+
+        changeLabelAlarms()
+        button(R.string.action_cancel).performClick()
+
+        assertNoWindow()
+        composeRule.runOnIdle { assertEquals(stateBefore, viewModel.uiState.value) }
+        openLabel("Sport")
+        labelAlarmsSwitch().assertIsOff()
+        assertWindowDays()
+        button(R.string.alarm_sound).assert(hasText(text(R.string.label_alarms_mixed)))
+        button(R.string.action_cancel).performClick()
+        leaveLabels()
+        assertShownAlarms(bellsAlarm, workAlarm, sportAlarm)
+    }
+
+    @Test
+    fun label_canBeRenamedAndItsAlarmsChangedTogether() {
+        val viewModel = setScreenWithAlarms()
+        openLabels()
+        openLabel("Work")
+
+        setLabel("Gym")
+        labelAlarmsSwitch().performScrollTo().performClick()
+        button(R.string.action_accept).performClick()
+
+        assertNoWindow()
+        leaveLabels()
+        val gymAlarm = workAlarm.copy(label = "Gym", isEnabled = false)
+        assertAlarms(viewModel, gymAlarm, sportAlarm)
+        card(gymAlarm).assert(hasText("Gym"))
+        composeRule.onAllNodes(isToggleable())[0].assertIsOff()
     }
 
     @Test
@@ -801,6 +863,13 @@ class AlarmsScreenTest {
 
     private fun openLabel(label: String) {
         labelRow(label).performClick()
+    }
+
+    /** In the open window of "Sport": switches its alarms on, on Sundays and without sound. */
+    private fun changeLabelAlarms() {
+        labelAlarmsSwitch().performScrollTo().performClick()
+        windowDay(R.string.day_sunday).performScrollTo().performClick()
+        chooseOption(R.string.alarm_sound, R.string.alarm_sound_silent)
     }
 
     /** Opens the window to create a label, types one and closes it with [close]. */
@@ -1026,6 +1095,11 @@ class AlarmsScreenTest {
         hasContentDescription(text(name)) and hasAnyAncestor(isDialog()),
     )
 
+    /** The switch for all the alarms of the label that is being edited. */
+    private fun labelAlarmsSwitch() = composeRule.onNode(
+        isToggleable() and hasContentDescription(text(R.string.label_alarms_title)),
+    )
+
     private fun windowTitle(@StringRes title: Int = R.string.alarm_create_title) =
         composeRule.onNodeWithText(text(title))
 
@@ -1080,20 +1154,24 @@ private object NoSounds : AlarmSoundRepository {
     override suspend fun getSounds(): List<AlarmSound.Custom> = emptyList()
 }
 
-/** Writes down each request to rename or delete a label, because repeating one changes nothing. */
+/** Writes down each request to update or delete a label, because repeating one changes nothing. */
 private class LabelChangesRepository(
     private val repository: AlarmRepository,
 ) : AlarmRepository by repository {
 
-    val changes = mutableListOf<String>()
+    val requests = mutableListOf<String>()
 
-    override suspend fun renameLabel(name: String, newName: String): Boolean {
-        changes += "$name to $newName"
-        return repository.renameLabel(name, newName)
+    override suspend fun updateLabel(
+        name: String,
+        newName: String,
+        changes: LabelChanges,
+    ): Boolean {
+        requests += "$name to $newName"
+        return repository.updateLabel(name, newName, changes)
     }
 
     override suspend fun deleteLabel(name: String) {
-        changes += "$name deleted"
+        requests += "$name deleted"
         repository.deleteLabel(name)
     }
 }

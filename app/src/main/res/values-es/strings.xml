@@ -39,6 +39,10 @@
     <string name="label_create">Crear etiqueta</string>
     <string name="label_exists">Esta etiqueta ya existe</string>
     <string name="labels_edit">Editar etiquetas</string>
+    <string name="label_alarms_title">Alarmas con esta etiqueta</string>
+    <string name="label_alarms_none">Ninguna alarma usa esta etiqueta</string>
+    <string name="label_alarms_mixed">Varios</string>
+    <string name="label_alarms_days_description">Días: %1$s</string>
     <string name="label_edit_title">Editar etiqueta</string>
     <plurals name="label_alarm_count">
         <item quantity="one">%1$d alarma</item>

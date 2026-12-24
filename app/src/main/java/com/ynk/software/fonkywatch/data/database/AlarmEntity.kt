@@ -8,6 +8,7 @@ import androidx.room3.Index
 import androidx.room3.PrimaryKey
 import com.ynk.software.fonkywatch.data.Alarm
 import com.ynk.software.fonkywatch.data.AlarmSound
+import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.Vibration
 import java.time.DayOfWeek
@@ -59,23 +60,30 @@ data class AlarmWithLabel(
 )
 
 /** This draft as an enabled alarm. With an [id] of 0, the database gives it a new one. */
-fun NewAlarm.toEntity(id: Long, labelId: Long?): AlarmEntity {
-    val custom = sound as? AlarmSound.Custom
-    return AlarmEntity(
-        id = id,
-        hour = time.hour,
-        minute = time.minute,
-        days = days.toBits(),
-        labelId = labelId,
-        isEnabled = true,
-        soundType = when (sound) {
-            AlarmSound.PhoneDefault -> StoredSoundType.PHONE_DEFAULT
-            AlarmSound.Silent -> StoredSoundType.SILENT
-            is AlarmSound.Custom -> StoredSoundType.CUSTOM
-        },
-        soundUri = custom?.uri,
-        soundName = custom?.name,
-        vibration = vibration,
+fun NewAlarm.toEntity(id: Long, labelId: Long?): AlarmEntity = AlarmEntity(
+    id = id,
+    hour = time.hour,
+    minute = time.minute,
+    days = days.toBits(),
+    labelId = labelId,
+    isEnabled = true,
+    soundType = sound.storedType,
+    soundUri = sound.storedUri,
+    soundName = sound.storedName,
+    vibration = vibration,
+)
+
+/** This alarm with [changes]. Its [AlarmEntity.nextRingAt] stays, so it may need a new one. */
+fun AlarmEntity.with(changes: LabelChanges): AlarmEntity {
+    val changed = copy(
+        isEnabled = changes.isEnabled ?: isEnabled,
+        days = changes.days?.toBits() ?: days,
+    )
+    val sound = changes.sound ?: return changed
+    return changed.copy(
+        soundType = sound.storedType,
+        soundUri = sound.storedUri,
+        soundName = sound.storedName,
     )
 }
 
@@ -95,6 +103,17 @@ fun AlarmWithLabel.toAlarm() = Alarm(
     },
     vibration = alarm.vibration,
 )
+
+private val AlarmSound.storedType: StoredSoundType
+    get() = when (this) {
+        AlarmSound.PhoneDefault -> StoredSoundType.PHONE_DEFAULT
+        AlarmSound.Silent -> StoredSoundType.SILENT
+        is AlarmSound.Custom -> StoredSoundType.CUSTOM
+    }
+
+private val AlarmSound.storedUri: String? get() = (this as? AlarmSound.Custom)?.uri
+
+private val AlarmSound.storedName: String? get() = (this as? AlarmSound.Custom)?.name
 
 private fun Set<DayOfWeek>.toBits(): Int = fold(0) { bits, day -> bits or day.bit }
 

@@ -7,6 +7,7 @@ import com.ynk.software.fonkywatch.data.database.FonkyWatchDatabase
 import com.ynk.software.fonkywatch.data.database.LabelEntity
 import com.ynk.software.fonkywatch.data.database.toAlarm
 import com.ynk.software.fonkywatch.data.database.toEntity
+import com.ynk.software.fonkywatch.data.database.with
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
@@ -134,17 +135,51 @@ class RoomAlarmRepository(
         write { findOrAddLabel(name) }
     }
 
-    override suspend fun renameLabel(name: String, newName: String): Boolean = write {
+    override suspend fun updateLabel(
+        name: String,
+        newName: String,
+        changes: LabelChanges,
+    ): Boolean = write {
         val cleaned = cleanLabel(newName) ?: return@write false
         val label = labelDao.findByKey(labelKey(name)) ?: return@write false
         val sameName = labelDao.findByKey(labelKey(cleaned))
         if (sameName != null && sameName.id != label.id) return@write false
         labelDao.update(LabelEntity(id = label.id, name = cleaned))
+        changeAlarms(label.id, changes)
         true
     }
 
     override suspend fun deleteLabel(name: String) = write {
         labelDao.deleteByKey(labelKey(name))
+    }
+
+    /**
+     * Applies [changes] to every alarm of a label. An alarm that stays on with the same days keeps
+     * its due time, because it may be due already and about to ring.
+     */
+    private suspend fun changeAlarms(labelId: Long, changes: LabelChanges) {
+        val now = now()
+        val scheduling = mutableListOf<() -> Unit>()
+        alarmDao.getAlarmsOfLabel(labelId).forEach { stored ->
+            val old = stored.alarm
+            val changed = stored.copy(alarm = old.with(changes))
+            val id = old.id
+            val nextRingAt = when {
+                !changed.alarm.isEnabled -> {
+                    if (old.isEnabled) scheduling += { scheduler.cancel(id) }
+                    null
+                }
+                old.isEnabled && old.days == changed.alarm.days && old.nextRingAt != null ->
+                    old.nextRingAt
+                else -> {
+                    val alarm = changed.toAlarm()
+                    nextRingAt(alarm.time, alarm.days, now)
+                        .also { dueAt -> scheduling += { scheduler.schedule(id, dueAt) } }
+                }
+            }
+            alarmDao.update(changed.alarm.copy(nextRingAt = nextRingAt))
+        }
+        scheduling.forEach { it() }
     }
 
     private fun nextRingAt(

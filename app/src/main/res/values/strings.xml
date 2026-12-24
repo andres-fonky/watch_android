@@ -41,6 +41,12 @@
     <string name="label_create">Create label</string>
     <string name="label_exists">This label already exists</string>
     <string name="labels_edit">Edit labels</string>
+    <string name="label_alarms_title">Alarms with this label</string>
+    <string name="label_alarms_none">No alarm uses this label</string>
+    <!-- Shown instead of a value when the alarms of a label have different ones. -->
+    <string name="label_alarms_mixed">Mixed</string>
+    <!-- What TalkBack reads for the days of a label: "Mixed" or "Once". -->
+    <string name="label_alarms_days_description">Days: %1$s</string>
     <string name="label_edit_title">Edit label</string>
     <plurals name="label_alarm_count">
         <item quantity="one">%1$d alarm</item>

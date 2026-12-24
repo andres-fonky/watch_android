@@ -24,49 +24,101 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.ynk.software.fonkywatch.R
+import com.ynk.software.fonkywatch.data.AlarmSound
+import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.cleanLabel
 import com.ynk.software.fonkywatch.data.findLabel
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
+import java.time.DayOfWeek
 
 /**
- * The window to create a label or to edit one. What is typed survives rotation.
+ * The window to create a label. What is typed survives rotation.
  *
- * @param labels the names that are taken. When editing, those of the other labels.
+ * @param labels the names that are taken.
  * @param onAccept receives the name, already cleaned.
  * @param onCancel is called by the button and by Back. A tap outside does nothing.
- * @param initialText the current name when editing.
- * @param alarmCount how many alarms use the label, for the confirmation before deleting it.
- * @param onDelete is called after the confirmation. Null when creating, which has no delete button.
  */
 @Composable
-fun LabelDialog(
-    title: String,
+fun CreateLabelDialog(
     labels: List<String>,
     onAccept: (String) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
-    initialText: String = "",
-    alarmCount: Int = 0,
-    onDelete: (() -> Unit)? = null,
 ) {
-    var text by rememberSaveable { mutableStateOf(initialText) }
-    var isConfirmingDelete by rememberSaveable { mutableStateOf(false) }
+    var text by rememberSaveable { mutableStateOf("") }
 
     EditorWindow(onDismiss = onCancel) {
         LabelContent(
-            title = title,
+            title = stringResource(R.string.label_create),
             text = text,
             labels = labels,
             onTextChange = { text = it },
             onAccept = onAccept,
             onCancel = onCancel,
             modifier = modifier,
-            onDelete = onDelete?.let { { isConfirmingDelete = true } },
         )
-        // Inside the window, so that it always opens over it.
-        if (onDelete != null && isConfirmingDelete) {
+    }
+}
+
+/**
+ * The window to edit or delete [label] and to change all its alarms at once. What the user types
+ * and chooses survives rotation.
+ *
+ * @param otherLabels the names that are taken.
+ * @param alarmCount how many alarms use the label, for the confirmation before deleting it.
+ * @param alarms what those alarms share, or null if there are none.
+ * @param phoneSounds the sounds to offer after the phone's alarm sound and silence.
+ * @param onAccept receives the name, already cleaned, and only the changes that the user made.
+ * @param onCancel is called by the button and by Back. A tap outside does nothing.
+ * @param onDelete is called after the confirmation.
+ */
+@Composable
+fun EditLabelDialog(
+    label: String,
+    otherLabels: List<String>,
+    alarmCount: Int,
+    alarms: LabelAlarms?,
+    phoneSounds: List<AlarmSound.Custom>,
+    samplePlayer: SoundSamplePlayer,
+    onAccept: (name: String, changes: LabelChanges) -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var text by rememberSaveable { mutableStateOf(label) }
+    var changes by rememberSaveable(stateSaver = LabelChangesSaver) {
+        mutableStateOf(LabelChanges())
+    }
+    var isChoosingSound by rememberSaveable { mutableStateOf(false) }
+    var isConfirmingDelete by rememberSaveable { mutableStateOf(false) }
+
+    EditorWindow(onDismiss = onCancel) {
+        EditLabelContent(
+            text = text,
+            otherLabels = otherLabels,
+            alarms = alarms,
+            changes = changes,
+            onTextChange = { text = it },
+            onEdit = { edit -> changes = changes.edit() },
+            onSoundClick = { isChoosingSound = true },
+            onAccept = { name -> onAccept(name, changes) },
+            onCancel = onCancel,
+            onDelete = { isConfirmingDelete = true },
+            modifier = modifier,
+        )
+        // Inside the window, so that they always open over it.
+        if (isChoosingSound) {
+            SoundListDialog(
+                selectedSound = changes.sound ?: alarms?.sound,
+                phoneSounds = phoneSounds,
+                samplePlayer = samplePlayer,
+                onSelect = { changes = changes.copy(sound = it) },
+                onClose = { isChoosingSound = false },
+            )
+        }
+        if (isConfirmingDelete) {
             DeleteLabelDialog(
-                label = initialText,
+                label = label,
                 alarmCount = alarmCount,
                 onConfirm = onDelete,
                 onCancel = { isConfirmingDelete = false },
@@ -76,6 +128,41 @@ fun LabelDialog(
 }
 
 @Composable
+private fun EditLabelContent(
+    text: String,
+    otherLabels: List<String>,
+    alarms: LabelAlarms?,
+    changes: LabelChanges,
+    onTextChange: (String) -> Unit,
+    onEdit: (LabelChanges.() -> LabelChanges) -> Unit,
+    onSoundClick: () -> Unit,
+    onAccept: (String) -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LabelContent(
+        title = stringResource(R.string.label_edit_title),
+        text = text,
+        labels = otherLabels,
+        onTextChange = onTextChange,
+        onAccept = onAccept,
+        onCancel = onCancel,
+        modifier = modifier,
+        editingOptions = {
+            LabelAlarmsSection(
+                alarms = alarms,
+                changes = changes,
+                onEdit = onEdit,
+                onSoundClick = onSoundClick,
+            )
+            DeleteButton(onClick = onDelete)
+        },
+    )
+}
+
+/** The field with the name, and below it the [editingOptions], which are null when creating. */
+@Composable
 private fun LabelContent(
     title: String,
     text: String,
@@ -84,7 +171,7 @@ private fun LabelContent(
     onAccept: (String) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
-    onDelete: (() -> Unit)? = null,
+    editingOptions: (@Composable () -> Unit)? = null,
 ) {
     val cleaned = cleanLabel(text)
     val isRepeated = cleaned != null && labels.findLabel(cleaned) != null
@@ -104,11 +191,11 @@ private fun LabelContent(
             errorMessage = if (isRepeated) stringResource(R.string.label_exists) else null,
         )
         // Here and not outside the frame, which composes its content later: the field must exist.
-        // Not when editing, where the keyboard would hide the delete button on a small phone.
-        if (onDelete == null) {
+        // Not when editing, where the keyboard would hide the options on a small phone.
+        if (editingOptions == null) {
             LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
         } else {
-            DeleteButton(onClick = onDelete)
+            editingOptions()
         }
     }
 }
@@ -186,22 +273,61 @@ private fun CreateLabelRepeatedPreview() {
     CreateLabelPreview(text = "deporte")
 }
 
-@Preview(name = "Edit", locale = "es")
-@Preview(name = "Edit, dark", locale = "es", uiMode = UI_MODE_NIGHT_YES)
-@Preview(name = "Edit, large text", locale = "es", widthDp = 304, fontScale = 2f)
 @Composable
-private fun EditLabelPreview() {
+private fun EditLabelPreview(alarms: LabelAlarms?, changes: LabelChanges = LabelChanges()) {
     FonkyWatchTheme {
-        LabelContent(
-            title = stringResource(R.string.label_edit_title),
+        EditLabelContent(
             text = "Deporte",
-            labels = listOf("Semana"),
+            otherLabels = listOf("Semana"),
+            alarms = alarms,
+            changes = changes,
             onTextChange = {},
+            onEdit = {},
+            onSoundClick = {},
             onAccept = {},
             onCancel = {},
             onDelete = {},
         )
     }
+}
+
+@Preview(name = "Edit", locale = "es")
+@Preview(name = "Edit, dark", locale = "es", uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun EditLabelCommonPreview() {
+    EditLabelPreview(
+        LabelAlarms(
+            isEnabled = true,
+            days = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY),
+            sound = AlarmSound.PhoneDefault,
+        ),
+    )
+}
+
+@Preview(name = "Edit, mixed", locale = "es")
+@Preview(name = "Edit, mixed, English", locale = "en")
+@Preview(name = "Edit, mixed, dark", locale = "es", uiMode = UI_MODE_NIGHT_YES)
+@Preview(name = "Edit, mixed, large text", locale = "es", widthDp = 304, fontScale = 2f)
+@Composable
+private fun EditLabelMixedPreview() {
+    EditLabelPreview(LabelAlarms(isEnabled = null, days = null, sound = null))
+}
+
+@Preview(name = "Edit, no days chosen", locale = "es")
+@Composable
+private fun EditLabelOncePreview() {
+    EditLabelPreview(
+        alarms = LabelAlarms(isEnabled = null, days = null, sound = null),
+        changes = LabelChanges(isEnabled = false, days = emptySet(), sound = AlarmSound.Silent),
+    )
+}
+
+@Preview(name = "Edit, no alarms", locale = "es")
+@Preview(name = "Edit, no alarms, dark", locale = "es", uiMode = UI_MODE_NIGHT_YES)
+@Preview(name = "Edit, no alarms, large text", locale = "es", widthDp = 304, fontScale = 2f)
+@Composable
+private fun EditLabelWithoutAlarmsPreview() {
+    EditLabelPreview(alarms = null)
 }
 
 @Composable
