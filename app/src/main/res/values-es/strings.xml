@@ -38,6 +38,20 @@
     <string name="more_options">Más opciones</string>
     <string name="label_create">Crear etiqueta</string>
     <string name="label_exists">Esta etiqueta ya existe</string>
+    <string name="labels_edit">Editar etiquetas</string>
+    <string name="label_edit_title">Editar etiqueta</string>
+    <plurals name="label_alarm_count">
+        <item quantity="one">%1$d alarma</item>
+        <item quantity="many">%1$d de alarmas</item>
+        <item quantity="other">%1$d alarmas</item>
+    </plurals>
+    <string name="label_delete_title">¿Eliminar «%1$s»?</string>
+    <plurals name="label_delete_alarms">
+        <item quantity="one">%1$d alarma se quedará sin etiqueta.</item>
+        <item quantity="many">%1$d de alarmas se quedarán sin etiqueta.</item>
+        <item quantity="other">%1$d alarmas se quedarán sin etiqueta.</item>
+    </plurals>
+    <string name="label_delete_unused">Ninguna alarma usa esta etiqueta.</string>
     <string name="alarms_empty">No hay alarmas</string>
     <string name="alarms_no_match">Ninguna alarma con este filtro</string>
     <string name="alarms_add">Añadir alarma</string>
@@ -56,4 +70,6 @@
     <string name="action_accept">Aceptar</string>
     <string name="action_cancel">Cancelar</string>
     <string name="action_close">Cerrar</string>
+    <string name="action_delete">Eliminar</string>
+    <string name="action_back">Atrás</string>
 </resources>

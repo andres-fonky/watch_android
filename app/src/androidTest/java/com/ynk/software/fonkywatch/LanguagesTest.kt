@@ -1,7 +1,9 @@
 package com.ynk.software.fonkywatch
 
+import android.content.Context
 import android.content.res.Configuration
 import android.os.LocaleList
+import androidx.annotation.PluralsRes
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -35,17 +37,72 @@ class LanguagesTest {
         assertEquals(spanish, menuTitles("fr-FR,es-ES"))
     }
 
-    /** The menu titles on a phone set to [languages], in order of preference. */
-    private fun menuTitles(languages: String): List<String> {
+    @Test
+    fun labelTexts_areInTheLanguageOfThePhone() {
+        val spanishTexts = listOf(
+            "Editar etiquetas",
+            "Editar etiqueta",
+            "Eliminar",
+            "Atrás",
+            "¿Eliminar «Gym»?",
+            "Ninguna alarma usa esta etiqueta.",
+            "0 alarmas",
+            "1 alarma",
+            "2 alarmas",
+            "1 alarma se quedará sin etiqueta.",
+            "2 alarmas se quedarán sin etiqueta.",
+        )
+        assertEquals(spanishTexts, labelTexts("es-ES"))
+        assertEquals(spanishTexts, labelTexts("es-MX"))
+        assertEquals(
+            listOf(
+                "Edit labels",
+                "Edit label",
+                "Delete",
+                "Back",
+                "Delete “Gym”?",
+                "No alarm uses this label.",
+                "0 alarms",
+                "1 alarm",
+                "2 alarms",
+                "1 alarm will be left without a label.",
+                "2 alarms will be left without a label.",
+            ),
+            labelTexts("en-US"),
+        )
+    }
+
+    private fun labelTexts(languages: String): List<String> {
+        val localized = localizedContext(languages)
+        fun quantity(@PluralsRes id: Int, count: Int) =
+            localized.resources.getQuantityString(id, count, count)
+        return listOf(
+            localized.getString(R.string.labels_edit),
+            localized.getString(R.string.label_edit_title),
+            localized.getString(R.string.action_delete),
+            localized.getString(R.string.action_back),
+            localized.getString(R.string.label_delete_title, "Gym"),
+            localized.getString(R.string.label_delete_unused),
+            quantity(R.plurals.label_alarm_count, 0),
+            quantity(R.plurals.label_alarm_count, 1),
+            quantity(R.plurals.label_alarm_count, 2),
+            quantity(R.plurals.label_delete_alarms, 1),
+            quantity(R.plurals.label_delete_alarms, 2),
+        )
+    }
+
+    private fun menuTitles(languages: String): List<String> = listOf(
+        R.string.alarms_title,
+        R.string.stopwatch_title,
+        R.string.timer_title,
+        R.string.clock_title,
+    ).map(localizedContext(languages)::getString)
+
+    /** The app on a phone set to [languages], in order of preference. */
+    private fun localizedContext(languages: String): Context {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val configuration = Configuration(context.resources.configuration)
         configuration.setLocales(LocaleList.forLanguageTags(languages))
-        val localized = context.createConfigurationContext(configuration)
-        return listOf(
-            R.string.alarms_title,
-            R.string.stopwatch_title,
-            R.string.timer_title,
-            R.string.clock_title,
-        ).map(localized::getString)
+        return context.createConfigurationContext(configuration)
     }
 }

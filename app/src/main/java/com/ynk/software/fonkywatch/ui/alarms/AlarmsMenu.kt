@@ -18,7 +18,11 @@ import com.ynk.software.fonkywatch.R
 
 /** The three dots button of the Alarms screen, with its menu. */
 @Composable
-internal fun AlarmsMenu(onCreateLabel: () -> Unit, modifier: Modifier = Modifier) {
+internal fun AlarmsMenu(
+    onCreateLabel: () -> Unit,
+    onEditLabels: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var isExpanded by rememberSaveable { mutableStateOf(false) }
 
     // The menu opens next to this box.
@@ -38,6 +42,16 @@ internal fun AlarmsMenu(onCreateLabel: () -> Unit, modifier: Modifier = Modifier
                 },
                 leadingIcon = {
                     Icon(painter = painterResource(R.drawable.ic_label), contentDescription = null)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.labels_edit)) },
+                onClick = {
+                    isExpanded = false
+                    onEditLabels()
+                },
+                leadingIcon = {
+                    Icon(painter = painterResource(R.drawable.ic_edit), contentDescription = null)
                 },
             )
         }

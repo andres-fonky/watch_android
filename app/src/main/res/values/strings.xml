@@ -40,6 +40,18 @@
     <string name="more_options">More options</string>
     <string name="label_create">Create label</string>
     <string name="label_exists">This label already exists</string>
+    <string name="labels_edit">Edit labels</string>
+    <string name="label_edit_title">Edit label</string>
+    <plurals name="label_alarm_count">
+        <item quantity="one">%1$d alarm</item>
+        <item quantity="other">%1$d alarms</item>
+    </plurals>
+    <string name="label_delete_title">Delete “%1$s”?</string>
+    <plurals name="label_delete_alarms">
+        <item quantity="one">%1$d alarm will be left without a label.</item>
+        <item quantity="other">%1$d alarms will be left without a label.</item>
+    </plurals>
+    <string name="label_delete_unused">No alarm uses this label.</string>
     <string name="alarms_empty">No alarms</string>
     <string name="alarms_no_match">No alarms match this filter</string>
     <string name="alarms_add">Add alarm</string>
@@ -58,4 +70,6 @@
     <string name="action_accept">OK</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_close">Close</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_back">Back</string>
 </resources>
