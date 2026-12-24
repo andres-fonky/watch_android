@@ -20,6 +20,9 @@ import java.time.LocalTime
  * @property hour the hour on the clock, from 0 to 23, whatever the time zone.
  * @property days one bit per day: Monday is the lowest one. 0 means that it rings only once.
  * @property soundUri only for [StoredSoundType.CUSTOM], like [soundName].
+ * @property nextRingAt the moment the alarm is due, in epoch milliseconds. Null when the alarm is
+ * off or it is not calculated yet. It comes from the other values and the time zone, so it is not
+ * part of [Alarm].
  */
 @Entity(
     tableName = "alarms",
@@ -44,6 +47,7 @@ data class AlarmEntity(
     @ColumnInfo(name = "sound_uri") val soundUri: String?,
     @ColumnInfo(name = "sound_name") val soundName: String?,
     val vibration: Vibration,
+    @ColumnInfo(name = "next_ring_at") val nextRingAt: Long? = null,
 )
 
 /** The kinds of [AlarmSound]. Room stores the names, so do not rename the entries. */

@@ -13,7 +13,6 @@ import com.ynk.software.fonkywatch.data.AlarmSoundRepository
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.PhoneAlarmSoundRepository
 import com.ynk.software.fonkywatch.data.RoomAlarmRepository
-import com.ynk.software.fonkywatch.data.database.FonkyWatchDatabase
 import java.time.DayOfWeek
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -119,7 +118,7 @@ class AlarmsViewModel(
             initializer {
                 val application = checkNotNull(this[APPLICATION_KEY])
                 AlarmsViewModel(
-                    RoomAlarmRepository(FonkyWatchDatabase.getInstance(application)),
+                    RoomAlarmRepository.create(application),
                     PhoneAlarmSoundRepository(application),
                 )
             }
