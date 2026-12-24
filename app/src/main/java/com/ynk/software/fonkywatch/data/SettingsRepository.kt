@@ -62,6 +62,7 @@ class DataStoreSettingsRepository(
             startScreen = entryNamed(this[START_SCREEN], initial.startScreen),
             newAlarmSound = toNewAlarmSound() ?: initial.newAlarmSound,
             newAlarmVibration = entryNamed(this[NEW_ALARM_VIBRATION], initial.newAlarmVibration),
+            upcomingNotice = entryNamed(this[UPCOMING_NOTICE], initial.upcomingNotice),
         )
     }
 
@@ -72,6 +73,7 @@ class DataStoreSettingsRepository(
         this[FIRST_DAY_OF_WEEK] = settings.firstDayOfWeek.name
         this[START_SCREEN] = settings.startScreen.name
         this[NEW_ALARM_VIBRATION] = settings.newAlarmVibration.name
+        this[UPCOMING_NOTICE] = settings.upcomingNotice.name
 
         remove(NEW_ALARM_SOUND_URI)
         remove(NEW_ALARM_SOUND_NAME)
@@ -110,6 +112,7 @@ class DataStoreSettingsRepository(
         val NEW_ALARM_SOUND_URI = stringPreferencesKey("new_alarm_sound_uri")
         val NEW_ALARM_SOUND_NAME = stringPreferencesKey("new_alarm_sound_name")
         val NEW_ALARM_VIBRATION = stringPreferencesKey("new_alarm_vibration")
+        val UPCOMING_NOTICE = stringPreferencesKey("upcoming_notice")
 
         const val SOUND_PHONE = "phone"
         const val SOUND_SILENT = "silent"

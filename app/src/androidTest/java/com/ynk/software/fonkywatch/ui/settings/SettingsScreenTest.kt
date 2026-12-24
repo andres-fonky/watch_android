@@ -1,5 +1,6 @@
 package com.ynk.software.fonkywatch.ui.settings
 
+import androidx.activity.compose.setContent
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -20,6 +21,7 @@ import com.ynk.software.fonkywatch.MainActivity
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.DataStoreSettingsRepository
+import com.ynk.software.fonkywatch.data.UpcomingNotice
 import com.ynk.software.fonkywatch.data.settingsDataStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -94,6 +96,36 @@ class SettingsScreenTest {
         row(list).assertTextEquals(text(list), text(R.string.day_sunday)).assertIsDisplayed()
         val stored = runBlocking { repository.getSettingsStream().first() }
         assertEquals("SUNDAY", stored.firstDayOfWeek.name)
+    }
+
+    @Test
+    fun blockedNotifications_areMentioned_onlyWithANotice() {
+        val isShown = mutableListOf<Boolean>()
+        listOf(
+            UpcomingNotice.ONE_HOUR to false,
+            UpcomingNotice.ONE_HOUR to true,
+            UpcomingNotice.NONE to false,
+        ).forEach { (notice, canNotify) ->
+            composeRule.activity.runOnUiThread {
+                composeRule.activity.setContent {
+                    SettingsScreen(
+                        uiState = SettingsUiState(
+                            settings = AppSettings(upcomingNotice = notice),
+                            isLoading = false,
+                        ),
+                        canNotify = canNotify,
+                        onListClick = {},
+                        onAlarmVolumeChange = {},
+                        onOpenNotificationSettings = {},
+                        onBack = {},
+                    )
+                }
+            }
+            composeRule.waitForIdle()
+            isShown += composeRule.onAllNodes(hasText(text(R.string.settings_notifications_off)))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(listOf(true, false, false), isShown)
     }
 
     private fun row(@StringRes name: Int) =

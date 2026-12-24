@@ -7,6 +7,7 @@ import com.ynk.software.fonkywatch.data.APP_LANGUAGES
 import com.ynk.software.fonkywatch.data.AppStyle
 import com.ynk.software.fonkywatch.data.StartScreen
 import com.ynk.software.fonkywatch.data.TimeFormat
+import com.ynk.software.fonkywatch.data.UpcomingNotice
 import com.ynk.software.fonkywatch.ui.alarms.Option
 import com.ynk.software.fonkywatch.ui.alarms.nameRes
 import com.ynk.software.fonkywatch.ui.destination
@@ -81,3 +82,18 @@ internal fun startScreenOptions(): List<Option<StartScreen>> = StartScreen.entri
 
 @Composable
 internal fun startScreenName(screen: StartScreen): String = stringResource(screen.destination.label)
+
+@Composable
+internal fun upcomingNoticeOptions(): List<Option<UpcomingNotice>> =
+    UpcomingNotice.entries.map { notice ->
+        Option(key = notice.name, value = notice, name = upcomingNoticeName(notice))
+    }
+
+@Composable
+internal fun upcomingNoticeName(notice: UpcomingNotice): String = stringResource(
+    when (notice) {
+        UpcomingNotice.NONE -> R.string.settings_upcoming_notice_none
+        UpcomingNotice.THIRTY_MINUTES -> R.string.settings_upcoming_notice_30
+        UpcomingNotice.ONE_HOUR -> R.string.settings_upcoming_notice_60
+    },
+)

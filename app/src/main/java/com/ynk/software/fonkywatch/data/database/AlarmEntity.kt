@@ -24,6 +24,8 @@ import java.time.LocalTime
  * @property nextRingAt the moment the alarm is due, in epoch milliseconds. Null when the alarm is
  * off or it is not calculated yet. It comes from the other values and the time zone, so it is not
  * part of [Alarm].
+ * @property skippedDate the day the user chose to skip, as an epoch day. Only that day, and not all
+ * until then, so that a wrong clock can never silence the alarm for longer. Null for none.
  */
 @Entity(
     tableName = "alarms",
@@ -49,6 +51,7 @@ data class AlarmEntity(
     @ColumnInfo(name = "sound_name") val soundName: String?,
     val vibration: Vibration,
     @ColumnInfo(name = "next_ring_at") val nextRingAt: Long? = null,
+    @ColumnInfo(name = "skipped_date") val skippedDate: Long? = null,
 )
 
 /** The kinds of [AlarmSound]. Room stores the names, so do not rename the entries. */

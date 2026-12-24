@@ -2,6 +2,8 @@ package com.ynk.software.fonkywatch.data
 
 import android.app.AlarmManager
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import com.ynk.software.fonkywatch.alarms.AlarmReceiver
 import com.ynk.software.fonkywatch.alarms.RescheduleReceiver
@@ -29,9 +31,9 @@ class PhoneAlarmSchedulerTest {
     @Test
     fun eachAlarm_isReplacedAndCancelledOnItsOwn() {
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
-        scheduler.schedule(id = 1, dueAt = 1_000)
-        scheduler.schedule(id = 2, dueAt = 2_000)
-        scheduler.schedule(id = 1, dueAt = 3_000)
+        scheduler.schedule(id = 1, dueAt = 1_000, noticeAt = null)
+        scheduler.schedule(id = 2, dueAt = 2_000, noticeAt = null)
+        scheduler.schedule(id = 1, dueAt = 3_000, noticeAt = null)
         assertEquals(listOf(2_000L, 3_000L), dueTimes())
         val sent = alarms.scheduledAlarms.map { shadowOf(it.operation).savedIntent }
         assertTrue(sent.any { it.filterEquals(AlarmReceiver.intent(context, 1, 0)) })
@@ -43,10 +45,27 @@ class PhoneAlarmSchedulerTest {
     }
 
     @Test
+    fun aProblemWithTheNotice_doesNotStopTheAlarm() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        val noNotifications = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun getSystemService(name: String): Any? =
+                super.getSystemService(name).takeIf { name != NOTIFICATION_SERVICE }
+        }
+        val scheduler = PhoneAlarmScheduler(noNotifications)
+
+        scheduler.schedule(id = 1, dueAt = 1_000, noticeAt = 500)
+        assertEquals(listOf(1_000L), dueTimes())
+
+        scheduler.cancel(id = 1)
+        assertEquals(emptyList<Long>(), dueTimes())
+    }
+
+    @Test
     @Config(sdk = [32])
     fun withoutThePermission_schedulesNothing() {
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
-        scheduler.schedule(id = 1, dueAt = 1_000)
+        scheduler.schedule(id = 1, dueAt = 1_000, noticeAt = null)
         assertEquals(emptyList<Long>(), dueTimes())
     }
 

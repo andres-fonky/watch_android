@@ -37,6 +37,7 @@ import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmVolume
 import com.ynk.software.fonkywatch.data.AppSettings
+import com.ynk.software.fonkywatch.data.UpcomingNotice
 import com.ynk.software.fonkywatch.ui.alarms.OptionListDialog
 import com.ynk.software.fonkywatch.ui.alarms.SoundSamplePlayer
 import com.ynk.software.fonkywatch.ui.alarms.nameRes
@@ -53,7 +54,7 @@ import kotlin.math.roundToInt
 /** The settings that open a list to choose from. */
 enum class SettingList {
     LANGUAGE, STYLE, ALARMS_TIME_FORMAT, CLOCK_TIME_FORMAT, FIRST_DAY, START_SCREEN,
-    NEW_ALARM_SOUND, NEW_ALARM_VIBRATION,
+    NEW_ALARM_SOUND, NEW_ALARM_VIBRATION, UPCOMING_NOTICE,
 }
 
 @Composable
@@ -67,9 +68,13 @@ fun SettingsScreen(
     // Saved, because choosing a language recreates the activity with the list open.
     var openList by rememberSaveable { mutableStateOf<SettingList?>(null) }
 
+    val notifications = rememberNotificationAccess()
+
     BackHandler(onBack = onBack)
     SettingsScreen(
         uiState = uiState,
+        canNotify = notifications.isAllowed,
+        onOpenNotificationSettings = notifications::openPhoneSettings,
         // Quick taps must not replace the list that is already open.
         onListClick = { list -> if (openList == null) openList = list },
         onAlarmVolumeChange = viewModel::setAlarmVolume,
@@ -84,6 +89,7 @@ fun SettingsScreen(
             uiState = uiState,
             viewModel = viewModel,
             samplePlayer = samplePlayer,
+            onNotificationsNeeded = notifications::request,
             onClose = { openList = null },
         )
     }
@@ -95,6 +101,7 @@ private fun SettingListDialog(
     uiState: SettingsUiState,
     viewModel: SettingsViewModel,
     samplePlayer: SoundSamplePlayer,
+    onNotificationsNeeded: () -> Unit,
     onClose: () -> Unit,
 ) {
     val settings = uiState.settings
@@ -166,6 +173,16 @@ private fun SettingListDialog(
             onSelect = { viewModel.updateSettings { copy(newAlarmVibration = it) } },
             onClose = onClose,
         )
+        SettingList.UPCOMING_NOTICE -> OptionListDialog(
+            title = title,
+            options = upcomingNoticeOptions(),
+            selectedKey = settings.upcomingNotice.name,
+            onSelect = { notice ->
+                viewModel.setUpcomingNotice(notice)
+                if (notice != UpcomingNotice.NONE) onNotificationsNeeded()
+            },
+            onClose = onClose,
+        )
     }
 }
 
@@ -179,13 +196,16 @@ private val SettingList.title: Int
         SettingList.START_SCREEN -> R.string.settings_start_screen
         SettingList.NEW_ALARM_SOUND -> R.string.settings_new_alarm_sound
         SettingList.NEW_ALARM_VIBRATION -> R.string.settings_new_alarm_vibration
+        SettingList.UPCOMING_NOTICE -> R.string.settings_upcoming_notice
     }
 
 @Composable
 fun SettingsScreen(
     uiState: SettingsUiState,
+    canNotify: Boolean,
     onListClick: (SettingList) -> Unit,
     onAlarmVolumeChange: (Int) -> Unit,
+    onOpenNotificationSettings: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -251,8 +271,30 @@ fun SettingsScreen(
                 value = vibrationName(settings.newAlarmVibration),
                 onClick = onListClick,
             )
+            SettingRow(
+                list = SettingList.UPCOMING_NOTICE,
+                value = upcomingNoticeName(settings.upcomingNotice),
+                onClick = onListClick,
+            )
+            if (settings.upcomingNotice != UpcomingNotice.NONE && !canNotify) {
+                NotificationsOffRow(onClick = onOpenNotificationSettings)
+            }
         }
     }
+}
+
+@Composable
+private fun NotificationsOffRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Text(
+        text = stringResource(R.string.settings_notifications_off),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodyMedium,
+    )
 }
 
 @Composable
@@ -334,13 +376,16 @@ private fun SettingsPreview() {
             uiState = SettingsUiState(
                 settings = AppSettings(
                     newAlarmSound = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells"),
+                    upcomingNotice = UpcomingNotice.THIRTY_MINUTES,
                 ),
                 language = "es",
                 alarmVolume = AlarmVolume(level = 5, range = 1..7),
                 isLoading = false,
             ),
+            canNotify = false,
             onListClick = {},
             onAlarmVolumeChange = {},
+            onOpenNotificationSettings = {},
             onBack = {},
         )
     }

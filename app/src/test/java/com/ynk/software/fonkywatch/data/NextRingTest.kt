@@ -1,6 +1,7 @@
 package com.ynk.software.fonkywatch.data
 
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
@@ -78,9 +79,34 @@ class NextRingTest {
         assertEquals(nextDay, next("02:30", now = first.withLaterOffsetAtOverlap()))
     }
 
+    @Test
+    fun skippedDate_isTheOnlyOneLeftOut() {
+        val wednesday = LocalDate.parse("2026-07-22")
+        assertEquals(at("2026-07-29T07:00"), next("07:00", DayOfWeek.WEDNESDAY, skipped = wednesday))
+        val today = now.toLocalDate()
+        assertEquals(at("2026-07-22T20:00"), next("20:00", DayOfWeek.WEDNESDAY, skipped = today))
+        val daily = DayOfWeek.entries.toTypedArray()
+        assertEquals(at("2026-07-16T07:00"), next("07:00", *daily, skipped = wednesday))
+    }
+
+    @Test
+    fun ringDate_isTheChosenDay_alsoWhenAGapMovesTheAlarmToTheNextOne() {
+        assertEquals(now.toLocalDate(), ringDate(now.toLocalTime(), now))
+        // In Nuuk the clock goes from 23:00 on Saturday to 00:00 on Sunday.
+        val nuuk = ZoneId.of("America/Nuuk")
+        val saturday = at("2026-03-28T22:00", nuuk)
+        val dueAt = next("23:30", DayOfWeek.SATURDAY, now = saturday)
+        assertEquals(DayOfWeek.SUNDAY, dueAt.dayOfWeek)
+        assertEquals(saturday.toLocalDate(), ringDate(LocalTime.parse("23:30"), dueAt))
+    }
+
     private fun at(text: String, zone: ZoneId = madrid): ZonedDateTime =
         LocalDateTime.parse(text).atZone(zone)
 
-    private fun next(time: String, vararg days: DayOfWeek, now: ZonedDateTime = this.now) =
-        nextRing(LocalTime.parse(time), days.toSet(), now)
+    private fun next(
+        time: String,
+        vararg days: DayOfWeek,
+        now: ZonedDateTime = this.now,
+        skipped: LocalDate? = null,
+    ) = nextRing(LocalTime.parse(time), days.toSet(), now, skipped)
 }

@@ -8,6 +8,7 @@
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="true"
@@ -44,6 +45,9 @@
 
         <receiver
             android:name=".alarms.AlarmReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".alarms.AlarmNoticeReceiver"
             android:exported="false" />
         <!-- The system's broadcasts arrive even if it is not exported. -->
         <receiver
