@@ -1,32 +1,35 @@
 package com.ynk.software.fonkywatch
 
 import android.app.UiModeManager
-import android.graphics.Color
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.core.graphics.drawable.toDrawable
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.ynk.software.fonkywatch.alarms.RingingService
+import com.ynk.software.fonkywatch.alarms.restoreAlarms
 import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.AppStyle
 import com.ynk.software.fonkywatch.data.RoomAlarmRepository
 import com.ynk.software.fonkywatch.ui.AppViewModel
 import com.ynk.software.fonkywatch.ui.FonkyWatchApp
-import com.ynk.software.fonkywatch.ui.isDark
-import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
+import com.ynk.software.fonkywatch.ui.StyledWindow
+import com.ynk.software.fonkywatch.ui.ringing.RingingActivity
+import com.ynk.software.fonkywatch.ui.ringing.ringsToOpen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 /** An `AppCompatActivity` because the language of the app cannot be changed without it. */
@@ -39,9 +42,10 @@ class MainActivity : AppCompatActivity() {
         // Follows the phone until the style is known.
         enableEdgeToEdge()
         // Closing the app by force clears its alarms, and a restored backup has none scheduled.
-        lifecycleScope.launch(Dispatchers.Default) {
-            RoomAlarmRepository.create(applicationContext).rescheduleAll()
+        val rescheduling = lifecycleScope.launch(Dispatchers.Default) {
+            restoreAlarms(applicationContext)
         }
+        showRingingAlarms(rescheduling)
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             // Nothing is shown until the settings are known, or the wrong colours would flash.
@@ -49,29 +53,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    @Composable
-    private fun StyledApp(settings: AppSettings) {
-        val style = settings.style
-        val isDark = style.isDark(isPhoneDark = isSystemInDarkTheme())
-        LaunchedEffect(style) { matchNextStartupWindow(style) }
-        FonkyWatchTheme(isDark = isDark) {
-            val background = MaterialTheme.colorScheme.background.toArgb()
-            // After any configuration change, enableEdgeToEdge applies the style of its first call
-            // again. So the configuration is a key, to replace that style once more.
-            LaunchedEffect(isDark, LocalConfiguration.current) { setWindowColors(isDark, background) }
-            FonkyWatchApp(settings = settings)
+    /**
+     * Opens the ringing screen on every return to the app while an alarm rings, and when one starts
+     * to ring with the app open. If the phone blocks the notifications, nothing else shows it.
+     */
+    private fun showRingingAlarms(rescheduling: Job) {
+        val ringingAlarms = RoomAlarmRepository.create(applicationContext).getRingingAlarmsStream()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // If the ringing screen is still there, the user has just left it, usually with
+                // Back. After turning the phone, this activity is a new one but not a return.
+                val isReturn = !RingingActivity.isStarted && lastNonConfigurationInstance == null
+                // It rings again the alarms that were cut off, so before it they do not count.
+                rescheduling.join()
+                val unknownRings = RingingService.isRingingWithoutStore
+                    .drop(if (isReturn) 0 else 1).filter { it }
+                merge(ringingAlarms.ringsToOpen(isReturn), unknownRings).collect {
+                    startActivity(Intent(this@MainActivity, RingingActivity::class.java))
+                }
+            }
         }
     }
 
-    /** The activity handles uiMode changes, so the system does not load the window's colours again. */
-    private fun setWindowColors(isDark: Boolean, background: Int) {
-        val barStyle = if (isDark) {
-            SystemBarStyle.dark(Color.TRANSPARENT)
-        } else {
-            SystemBarStyle.light(Color.TRANSPARENT, NAVIGATION_BAR_SCRIM)
-        }
-        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
-        window.setBackgroundDrawable(background.toDrawable())
+    @Composable
+    private fun StyledApp(settings: AppSettings) {
+        LaunchedEffect(settings.style) { matchNextStartupWindow(settings.style) }
+        StyledWindow(style = settings.style) { FonkyWatchApp(settings = settings) }
     }
 
     /** Tells the system the style, for the window that it shows while the app opens. */
@@ -85,10 +92,5 @@ class MainActivity : AppCompatActivity() {
                 AppStyle.DARK -> UiModeManager.MODE_NIGHT_YES
             },
         )
-    }
-
-    private companion object {
-        /** Below API 26 the icons of the navigation bar are always light, so they need a dark bar. */
-        val NAVIGATION_BAR_SCRIM = Color.argb(0x80, 0x1B, 0x1B, 0x1B)
     }
 }

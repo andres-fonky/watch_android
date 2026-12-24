@@ -873,6 +873,77 @@ class AlarmsScreenTest {
     }
 
     /** Opens the window to create a label, types one and closes it with [close]. */
+    @Test
+    fun onlyANewAlarm_canAskForTheNotifications() {
+        var added = 0
+        val viewModel = viewModelWithAlarms()
+        composeRule.setContent {
+            Screen(viewModel, permissions = AlarmPermissions(onAlarmAdded = { added++ })) {
+                LocalTime.NOON
+            }
+        }
+
+        card(workAlarm).performClick()
+        button(R.string.action_accept).performClick()
+        composeRule.runOnIdle { assertEquals(0, added) }
+
+        addButton().performClick()
+        button(R.string.action_accept).performClick()
+        composeRule.runOnIdle { assertEquals(1, added) }
+    }
+
+    @Test
+    fun explanation_isShown_andBothButtonsAnswerIt() {
+        val answers = mutableListOf<String>()
+        composeRule.setContent {
+            FonkyWatchTheme {
+                NotificationExplanation(
+                    AlarmPermissions(
+                        isExplaining = true,
+                        onExplanationAccept = { answers += "accept" },
+                        onExplanationCancel = { answers += "cancel" },
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(text(R.string.alarm_notifications_reason)).assertIsDisplayed()
+        button(R.string.action_accept).performClick()
+        button(R.string.action_cancel).performClick()
+        assertEquals(listOf("accept", "cancel"), answers)
+    }
+
+    @Test
+    fun problem_isShownOnlyWithAlarms_andATapSolvesIt() {
+        var clicks = 0
+        var alarms by mutableStateOf(listOf(workAlarm))
+        composeRule.setContent {
+            FonkyWatchTheme {
+                AlarmsScreen(
+                    uiState = stateWith(alarms),
+                    is24Hour = true,
+                    now = LocalTime.NOON,
+                    onDayClick = {},
+                    onLabelClick = {},
+                    onAlarmEnabledChange = { _, _ -> },
+                    onAlarmClick = {},
+                    onAddAlarm = {},
+                    onCreateLabel = {},
+                    onEditLabels = {},
+                    onOpenSettings = {},
+                    problem = AlarmProblem.NOTIFICATIONS,
+                    onProblemClick = { clicks++ },
+                )
+            }
+        }
+
+        button(R.string.alarm_problem_notifications).assertIsDisplayed().performClick()
+        assertEquals(1, clicks)
+
+        alarms = emptyList()
+        composeRule.onNodeWithText(text(R.string.alarm_problem_notifications)).assertDoesNotExist()
+    }
+
     private fun assertCreatesNoLabel(close: () -> Unit) {
         val viewModel = setScreenWithAlarms()
         val stateBefore = composeRule.runOnIdle { viewModel.uiState.value }
@@ -992,6 +1063,7 @@ class AlarmsScreenTest {
     private fun Screen(
         viewModel: AlarmsViewModel,
         settings: AppSettings = AppSettings(),
+        permissions: AlarmPermissions = AlarmPermissions(),
         getCurrentTime: () -> LocalTime,
     ) {
         FonkyWatchTheme {
@@ -1001,6 +1073,7 @@ class AlarmsScreenTest {
                 settings = settings,
                 getCurrentTime = getCurrentTime,
                 samplePlayer = FakeSoundSamplePlayer(),
+                permissions = permissions,
             )
         }
     }

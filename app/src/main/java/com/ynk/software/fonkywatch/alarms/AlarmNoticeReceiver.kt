@@ -4,12 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.net.toUri
-import com.ynk.software.fonkywatch.data.DataStoreSettingsRepository
 import com.ynk.software.fonkywatch.data.RoomAlarmRepository
-import com.ynk.software.fonkywatch.data.settingsDataStore
-import com.ynk.software.fonkywatch.ui.alarms.is24Hour
-import com.ynk.software.fonkywatch.ui.alarms.isPhone24Hour
-import kotlinx.coroutines.flow.first
 
 /** Announces an alarm some time before it is due, and skips it if the user asks for it. */
 class AlarmNoticeReceiver : BroadcastReceiver() {
@@ -31,13 +26,11 @@ class AlarmNoticeReceiver : BroadcastReceiver() {
     private suspend fun announce(context: Context, id: Long, dueAt: Long) {
         val repository = RoomAlarmRepository.create(context)
         val alarm = repository.onNoticeDue(id, dueAt) ?: return
-        val settings = DataStoreSettingsRepository(context.applicationContext.settingsDataStore)
-            .getSettingsStream().first()
         val notifier = UpcomingAlarmNotifier(context)
         notifier.show(
             alarm = alarm,
             dueAt = dueAt,
-            is24Hour = settings.alarmsTimeFormat.is24Hour(isPhone24Hour(context.applicationContext)),
+            is24Hour = alarmsUse24Hours(context),
             now = System.currentTimeMillis(),
         )
         // The alarm may have changed just before there was a notification to remove.

@@ -58,6 +58,7 @@ fun AlarmsScreen(
     viewModel: AlarmsViewModel = viewModel(factory = AlarmsViewModel.Factory),
     getCurrentTime: () -> LocalTime = LocalTime::now,
     samplePlayer: SoundSamplePlayer = rememberSoundSamplePlayer(),
+    permissions: AlarmPermissions = rememberAlarmPermissions(settings.hasAskedNotifications),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val is24Hour = settings.alarmsTimeFormat.is24Hour(isPhone24Hour = isPhone24Hour())
@@ -108,9 +109,13 @@ fun AlarmsScreen(
                 onEditLabels = { if (!isWindowOpen()) isShowingLabels = true },
                 onOpenSettings = { if (!isWindowOpen()) onOpenSettings() },
                 modifier = modifier,
+                problem = permissions.problem,
+                onProblemClick = { if (!isWindowOpen()) permissions.onProblemClick() },
             )
         }
     }
+
+    NotificationExplanation(permissions)
 
     if (isCreatingLabel) {
         CreateLabelDialog(
@@ -171,6 +176,7 @@ fun AlarmsScreen(
                     openEditor = null
                     if (alarmId == null) {
                         viewModel.addAlarm(alarm)
+                        permissions.onAlarmAdded()
                     } else {
                         viewModel.updateAlarm(alarmId, alarm)
                     }
@@ -203,6 +209,8 @@ fun AlarmsScreen(
     onEditLabels: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    problem: AlarmProblem? = null,
+    onProblemClick: () -> Unit = {},
 ) {
     TitledScreen(
         title = stringResource(R.string.alarms_title),
@@ -262,6 +270,9 @@ fun AlarmsScreen(
                         modifier = itemModifier,
                     )
                 }
+            }
+            if (problem != null && uiState.hasAlarms) {
+                item(key = "problem") { AlarmProblemRow(problem, onProblemClick, itemModifier) }
             }
             when {
                 !uiState.hasAlarms -> item(key = "empty") { NoAlarms(modifier = itemModifier) }
@@ -362,7 +373,11 @@ private val previewState = AlarmsUiState(
 )
 
 @Composable
-private fun AlarmsScreenPreview(uiState: AlarmsUiState, is24Hour: Boolean = true) {
+private fun AlarmsScreenPreview(
+    uiState: AlarmsUiState,
+    is24Hour: Boolean = true,
+    problem: AlarmProblem? = null,
+) {
     FonkyWatchTheme {
         AlarmsScreen(
             uiState = uiState,
@@ -376,6 +391,7 @@ private fun AlarmsScreenPreview(uiState: AlarmsUiState, is24Hour: Boolean = true
             onCreateLabel = {},
             onEditLabels = {},
             onOpenSettings = {},
+            problem = problem,
         )
     }
 }
@@ -418,4 +434,11 @@ private fun AlarmsManyLabelsPreview() {
             selectedLabel = "Medicinas",
         ),
     )
+}
+
+@Preview(name = "Spanish", locale = "es")
+@Preview(name = "Large text", locale = "es", widthDp = 320, fontScale = 2f)
+@Composable
+private fun AlarmsProblemPreview() {
+    AlarmsScreenPreview(previewState, problem = AlarmProblem.NOTIFICATIONS)
 }

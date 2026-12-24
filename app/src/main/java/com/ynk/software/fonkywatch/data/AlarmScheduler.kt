@@ -8,6 +8,7 @@ import android.os.Build
 import android.util.Log
 import com.ynk.software.fonkywatch.alarms.AlarmNoticeReceiver
 import com.ynk.software.fonkywatch.alarms.AlarmReceiver
+import com.ynk.software.fonkywatch.alarms.RingingNotifier
 import com.ynk.software.fonkywatch.alarms.UpcomingAlarmNotifier
 import com.ynk.software.fonkywatch.alarms.openAppIntent
 
@@ -29,7 +30,7 @@ interface AlarmScheduler {
      */
     fun scheduleSnooze(id: Long, dueAt: Long)
 
-    /** Does nothing if the alarm [id] is not snoozed. */
+    /** Does nothing if the alarm [id] is not snoozed. The notification of its snooze goes too. */
     fun cancelSnooze(id: Long)
 }
 
@@ -42,6 +43,7 @@ class PhoneAlarmScheduler(context: Context) : AlarmScheduler {
     private val appContext = context.applicationContext
     private val alarmManager = appContext.getSystemService(AlarmManager::class.java)
     private val notifier = UpcomingAlarmNotifier(appContext)
+    private val ringingNotifier = RingingNotifier(appContext)
 
     override fun schedule(id: Long, dueAt: Long, noticeAt: Long?) {
         // First, because it matters more than its notice.
@@ -78,8 +80,10 @@ class PhoneAlarmScheduler(context: Context) : AlarmScheduler {
         alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueAt, operation)
     }
 
-    override fun cancelSnooze(id: Long) =
+    override fun cancelSnooze(id: Long) {
         cancel(AlarmReceiver.snoozeIntent(appContext, id, dueAt = 0))
+        ignoringFailures(id) { ringingNotifier.dismissSnoozed(id) }
+    }
 
     override fun cancel(id: Long) {
         // The extra does not count to find the PendingIntent, so any due time will do.

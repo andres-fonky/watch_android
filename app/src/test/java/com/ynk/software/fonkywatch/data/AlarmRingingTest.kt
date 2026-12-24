@@ -165,6 +165,22 @@ class AlarmRingingTest {
     }
 
     @Test
+    fun answering_countsForWhatWasCutOff_andIsAboutToRingAgain() = runTest {
+        val id = ringing(once)
+        repository.rescheduleAll()
+        val cutOff = Ring.Snoozed(id, until = now.toInstant().toEpochMilli())
+        assertRings(cutOff)
+
+        val until = repository.snoozeRinging()
+        assertRings(Ring.Snoozed(id, requireNotNull(until)))
+
+        ringStore.put(cutOff)
+        repository.stopRinging()
+        assertRings()
+        assertSnoozes()
+    }
+
+    @Test
     fun cancelSnooze_endsOnlyASnooze() = runTest {
         val snoozed = snoozed(once)
         val ringing = ringing(once)

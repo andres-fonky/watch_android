@@ -2,6 +2,7 @@ package com.ynk.software.fonkywatch.data
 
 import android.content.Context
 import androidx.room3.withWriteTransaction
+import com.ynk.software.fonkywatch.alarms.RingHandover
 import com.ynk.software.fonkywatch.data.database.AlarmWithLabel
 import com.ynk.software.fonkywatch.data.database.FonkyWatchDatabase
 import com.ynk.software.fonkywatch.data.database.LabelEntity
@@ -138,21 +139,27 @@ class RoomAlarmRepository(
                 }
         }.distinctUntilChanged()
 
+    /** The alarms that are snoozed now, in no particular order. */
+    suspend fun getSnoozedAlarms(): List<SnoozedAlarm> =
+        rings().filterIsInstance<Ring.Snoozed>().mapNotNull { ring ->
+            alarmDao.getAlarm(ring.alarmId)?.let { SnoozedAlarm(it.toAlarm(), ring.until) }
+        }
+
     /**
      * Snoozes every ringing alarm. Returns when they ring again, in epoch milliseconds, or null if
      * none was ringing.
      */
     suspend fun snoozeRinging(): Long? = write {
-        val ringing = ringing().ifEmpty { return@write null }
+        val ringing = ringingOrDue().ifEmpty { return@write null }
         val until = nowMillis() + SNOOZE_MILLIS
         ringing.forEach { ringStore.put(Ring.Snoozed(it.alarmId, until)) }
         ringing.forEach { scheduler.scheduleSnooze(it.alarmId, until) }
         until
     }
 
-    /** Stops every ringing alarm. The snoozed ones stay. */
+    /** Stops every ringing alarm. The snoozed ones stay, unless they are already due. */
     suspend fun stopRinging() = write {
-        ringing().forEach { ringStore.remove(it.alarmId) }
+        ringingOrDue().forEach { forgetRing(it.alarmId) }
     }
 
     /**
@@ -204,6 +211,12 @@ class RoomAlarmRepository(
     private suspend fun rings(): List<Ring> = ringStore.getRingsStream().first()
 
     private suspend fun ringing(): List<Ring.Ringing> = rings().filterIsInstance<Ring.Ringing>()
+
+    /** Also what was cut off while ringing, which [rescheduleAll] stores as snoozed until then. */
+    private suspend fun ringingOrDue(): List<Ring> {
+        val now = nowMillis()
+        return rings().filter { it is Ring.Ringing || it is Ring.Snoozed && it.until <= now }
+    }
 
     /** Stops the alarm [id] if it is ringing, and ends its snooze. */
     private suspend fun forgetRing(id: Long) {
@@ -421,6 +434,7 @@ class RoomAlarmRepository(
                 DataStoreSettingsRepository(context.applicationContext.settingsDataStore)
                     .getSettingsStream().first().upcomingNotice.lead
             },
+            isRingingNow = { RingHandover.isRinging },
         )
     }
 }
