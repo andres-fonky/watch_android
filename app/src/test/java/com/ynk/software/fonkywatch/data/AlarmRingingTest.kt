@@ -5,14 +5,18 @@ import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.ynk.software.fonkywatch.data.database.FonkyWatchDatabase
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,12 +34,13 @@ class AlarmRingingTest {
         .build()
     private val scheduler = FakeAlarmScheduler()
     private val ringStore = FakeRingStore()
+    private val settings = MutableStateFlow(AppSettings())
     private var isRingingNow = false
 
     // A Wednesday.
     private var now = at("2026-07-15T06:00")
     private val repository = RoomAlarmRepository(
-        database, scheduler, ringStore, isRingingNow = { isRingingNow }, now = { now },
+        database, scheduler, ringStore, settings, isRingingNow = { isRingingNow }, now = { now },
     )
 
     private val once = NewAlarm(LocalTime.of(7, 0), label = "Gym")
@@ -92,7 +97,10 @@ class AlarmRingingTest {
         val until = millis("2026-07-15T07:12")
 
         assertEquals(until, repository.snoozeRinging())
-        assertRings(Ring.Snoozed(first, until), Ring.Snoozed(second, until))
+        assertRings(
+            Ring.Snoozed(first, until, snoozes = 1),
+            Ring.Snoozed(second, until, snoozes = 1),
+        )
         assertSnoozes(first to until, second to until)
         assertEquals(emptyList<RingingAlarm>(), repository.getRingingAlarmsStream().first())
         assertNull(repository.snoozeRinging())
@@ -100,7 +108,10 @@ class AlarmRingingTest {
         now = at("2026-07-15T07:12")
         val alarm = repository.onSnoozeDue(first, until)
         assertEquals(first to false, alarm?.id to alarm?.isEnabled)
-        assertRings(Ring.Ringing(first, since = until), Ring.Snoozed(second, until))
+        assertRings(
+            Ring.Ringing(first, since = until, snoozes = 1),
+            Ring.Snoozed(second, until, snoozes = 1),
+        )
         assertNull(repository.onSnoozeDue(first, until))
     }
 
@@ -125,7 +136,7 @@ class AlarmRingingTest {
 
         assertNull(repository.onSnoozeDue(id, tenPast - 1))
 
-        assertRings(Ring.Snoozed(id, tenPast))
+        assertRings(Ring.Snoozed(id, tenPast, snoozes = 1))
         assertSnoozes(id to tenPast)
     }
 
@@ -160,7 +171,7 @@ class AlarmRingingTest {
 
         repository.stopRinging()
 
-        assertRings(Ring.Snoozed(snoozed, tenPast))
+        assertRings(Ring.Snoozed(snoozed, tenPast, snoozes = 1))
         assertSnoozes(snoozed to tenPast)
     }
 
@@ -172,7 +183,7 @@ class AlarmRingingTest {
         assertRings(cutOff)
 
         val until = repository.snoozeRinging()
-        assertRings(Ring.Snoozed(id, requireNotNull(until)))
+        assertRings(Ring.Snoozed(id, requireNotNull(until), snoozes = 1))
 
         ringStore.put(cutOff)
         repository.stopRinging()
@@ -254,7 +265,10 @@ class AlarmRingingTest {
         assertTrue(repository.updateLabel("Gym", "Pool", changes))
         repository.deleteLabel("Pool")
 
-        assertRings(Ring.Ringing(ringing, since = sevenOClock), Ring.Snoozed(snoozed, tenPast))
+        assertRings(
+            Ring.Ringing(ringing, since = sevenOClock),
+            Ring.Snoozed(snoozed, tenPast, snoozes = 1),
+        )
         assertSnoozes(snoozed to tenPast)
     }
 
@@ -267,19 +281,19 @@ class AlarmRingingTest {
 
             assertEquals(emptyList<Alarm>(), repository.rescheduleAll())
 
-            assertRings(Ring.Snoozed(id, tenPast))
+            assertRings(Ring.Snoozed(id, tenPast, snoozes = 1))
             assertSnoozes(id to tenPast)
         }
     }
 
     @Test
-    fun rescheduleAll_afterMovingTheClock_neverWaitsMoreThan10Minutes() = runTest {
+    fun rescheduleAll_afterMovingTheClock_neverWaitsMoreThan20Minutes() = runTest {
         val id = snoozed(once)
         now = at("2026-07-15T05:00")
 
         assertEquals(emptyList<Alarm>(), repository.rescheduleAll(clockChanged = true))
-        val until = millis("2026-07-15T05:10")
-        assertRings(Ring.Snoozed(id, until))
+        val until = millis("2026-07-15T05:20")
+        assertRings(Ring.Snoozed(id, until, snoozes = 1))
         assertSnoozes(id to until)
 
         now = at("2026-07-15T09:00")
@@ -325,6 +339,216 @@ class AlarmRingingTest {
         assertRings()
         assertSnoozes()
     }
+
+    @Test
+    fun changedSnoozeTime_countsForExistingAlarms_butNotForAnExistingSnooze() = runTest {
+        val id = ringing(once)
+        settings.value = AppSettings(snoozeTime = SnoozeTime.TWENTY_MINUTES)
+        val until = millis("2026-07-15T07:20")
+        assertEquals(until, repository.snoozeRinging())
+
+        settings.value = AppSettings(snoozeTime = SnoozeTime.FIVE_MINUTES)
+        scheduler.snoozes.clear()
+        repository.rescheduleAll()
+        assertRings(Ring.Snoozed(id, until, snoozes = 1))
+        assertSnoozes(id to until)
+
+        now = at("2026-07-15T07:20")
+        assertEquals(id, repository.onSnoozeDue(id, until)?.id)
+        assertEquals(millis("2026-07-15T07:25"), repository.snoozeRinging())
+    }
+
+    @Test
+    fun snoozeLimit_allowsExactlyThatManySnoozes() = runTest {
+        listOf(
+            SnoozeLimit.ONCE to 1, SnoozeLimit.THREE_TIMES to 3, SnoozeLimit.FIVE_TIMES to 5,
+        ).forEach { (limit, times) ->
+            settings.value = AppSettings(snoozeLimit = limit)
+            val id = ringing(once)
+
+            repeat(times) { snoozeAndRingAgain(id) }
+
+            val ring = Ring.Ringing(id, since = nowMillis(), snoozes = times)
+            assertFalse("$limit", canSnooze(id))
+            assertNull("$limit", repository.snoozeRinging())
+            assertRings(ring)
+            assertSnoozes()
+            repository.stopRinging()
+            assertRings()
+        }
+    }
+
+    @Test
+    fun withoutSnoozeLimit_itCanAlwaysBeSnoozed() = runTest {
+        val id = ringing(once)
+
+        repeat(20) { snoozeAndRingAgain(id) }
+
+        assertTrue(canSnooze(id))
+    }
+
+    @Test
+    fun changedSnoozeLimit_countsForAnAlarmThatIsRinging() = runTest {
+        val id = ringing(once)
+        snoozeAndRingAgain(id)
+
+        // The same collector sees the change.
+        repository.getRingingAlarmsStream().first { ringing ->
+            val canSnooze = ringing.single().canSnooze
+            if (canSnooze) settings.value = AppSettings(snoozeLimit = SnoozeLimit.ONCE)
+            !canSnooze
+        }
+        assertNull(repository.snoozeRinging())
+
+        settings.value = AppSettings(snoozeLimit = SnoozeLimit.THREE_TIMES)
+        assertTrue(canSnooze(id))
+        assertNotNull(repository.snoozeRinging())
+    }
+
+    @Test
+    fun snooze_leavesTheAlarmAtItsLimitRinging() = runTest {
+        settings.value = AppSettings(snoozeLimit = SnoozeLimit.THREE_TIMES)
+        val atLimit = ringing(once)
+        val other = ringing(weekly)
+        val ring = Ring.Ringing(atLimit, since = sevenOClock, snoozes = 3)
+        ringStore.put(ring)
+        ringStore.put(Ring.Ringing(other, since = sevenOClock, snoozes = 2))
+
+        assertEquals(tenPast, repository.snoozeRinging())
+
+        assertRings(ring, Ring.Snoozed(other, tenPast, snoozes = 3))
+        assertSnoozes(other to tenPast)
+        assertEquals(listOf(atLimit), ringingIds())
+    }
+
+    @Test
+    fun snooze_ofACutOffAlarmAtItsLimit_letsItRingAgain() = runTest {
+        settings.value = AppSettings(snoozeLimit = SnoozeLimit.ONCE)
+        val id = ringing(once)
+        snoozeAndRingAgain(id)
+        repository.rescheduleAll()
+        val dueAt = nowMillis()
+
+        assertNull(repository.snoozeRinging())
+
+        assertRings(Ring.Snoozed(id, dueAt, snoozes = 1))
+        assertSnoozes(id to dueAt)
+        assertEquals(id, repository.onSnoozeDue(id, dueAt)?.id)
+        assertFalse(canSnooze(id))
+    }
+
+    @Test
+    fun restart_keepsTheSnoozeCount_withoutIncreasingIt() = runTest {
+        val id = ringing(once)
+        repeat(2) { snoozeAndRingAgain(id) }
+
+        // Cut off while ringing.
+        repository.rescheduleAll()
+        assertRings(Ring.Snoozed(id, nowMillis(), snoozes = 2))
+        assertEquals(id, repository.onSnoozeDue(id, nowMillis())?.id)
+        assertRings(Ring.Ringing(id, since = nowMillis(), snoozes = 2))
+
+        // While snoozed.
+        val until = requireNotNull(repository.snoozeRinging())
+        repository.rescheduleAll()
+        assertRings(Ring.Snoozed(id, until, snoozes = 3))
+    }
+
+    @Test
+    fun regularRing_startsTheSnoozeCountAgain() = runTest {
+        settings.value = AppSettings(snoozeLimit = SnoozeLimit.ONCE)
+        val id = ringing(weekly)
+        snoozeAndRingAgain(id)
+        assertFalse(canSnooze(id))
+
+        val nextWeek = millis("2026-07-22T07:00")
+        now = at("2026-07-22T07:00")
+        assertEquals(id, repository.onAlarmFired(id, nextWeek)?.id)
+
+        assertRings(Ring.Ringing(id, since = nextWeek, snoozes = 0))
+        assertTrue(canSnooze(id))
+    }
+
+    @Test
+    fun changedRingLimit_countsForExistingAlarms() = runTest {
+        listOf(
+            RingLimit.FIVE_MINUTES to "2026-07-15T07:04:50",
+            RingLimit.TWENTY_MINUTES to "2026-07-15T07:19:50",
+        ).forEach { (limit, time) ->
+            val id = ringing(once)
+            settings.value = AppSettings(ringLimit = limit)
+
+            now = at(time).minusSeconds(1)
+            assertEquals("$limit", emptyList<Alarm>(), repository.onRingLimit())
+            now = at(time)
+            assertEquals("$limit", listOf(id), repository.onRingLimit().map { it.id })
+            assertRings()
+        }
+    }
+
+    @Test
+    fun changedRingLimit_countsForWhatWasCutOff() = runTest {
+        listOf(
+            RingLimit.FIVE_MINUTES to "2026-07-15T07:05",
+            RingLimit.TWENTY_MINUTES to "2026-07-15T07:20",
+        ).forEach { (limit, time) ->
+            settings.value = AppSettings(ringLimit = limit)
+            val inTime = ringing(once)
+            now = at(time)
+            assertEquals("$limit", emptyList<Alarm>(), repository.rescheduleAll())
+            assertRings(Ring.Snoozed(inTime, nowMillis()))
+            repository.stopRinging()
+
+            val late = ringing(once)
+            now = at(time).plusSeconds(1)
+            assertEquals("$limit", listOf(late), repository.rescheduleAll().map { it.id })
+            assertRings()
+        }
+    }
+
+    @Test
+    fun withoutRingLimit_itNeverStops_alsoAfterMovingTheClockBack() = runTest {
+        settings.value = AppSettings(ringLimit = RingLimit.NEVER)
+        val id = ringing(once)
+
+        listOf("2026-07-15T07:30", "2026-07-16T07:00", "2026-07-15T05:00").forEach { time ->
+            now = at(time)
+            assertEquals(time, emptyList<Alarm>(), repository.onRingLimit())
+            assertRings(Ring.Ringing(id, since = sevenOClock))
+        }
+    }
+
+    @Test
+    fun withoutRingLimit_whatWasCutOffRingsAgain_evenHoursLater() = runTest {
+        settings.value = AppSettings(ringLimit = RingLimit.NEVER)
+        val id = ringing(once)
+        now = at("2026-07-15T12:00")
+
+        assertEquals(emptyList<Alarm>(), repository.rescheduleAll())
+
+        val dueAt = nowMillis()
+        assertRings(Ring.Snoozed(id, dueAt))
+        assertSnoozes(id to dueAt)
+        assertEquals(id, repository.onSnoozeDue(id, dueAt)?.id)
+        assertRings(Ring.Ringing(id, since = dueAt))
+    }
+
+    /** Snoozes the ringing alarm [id], and moves the clock to when it rings again. */
+    private suspend fun snoozeAndRingAgain(id: Long) {
+        val until = requireNotNull(repository.snoozeRinging())
+        now = Instant.ofEpochMilli(until).atZone(now.zone)
+        assertEquals(id, repository.onSnoozeDue(id, until)?.id)
+        // Android forgets an alarm that it has sent.
+        scheduler.snoozes.remove(id)
+    }
+
+    private suspend fun canSnooze(id: Long): Boolean =
+        repository.getRingingAlarmsStream().first().single { it.alarm.id == id }.canSnooze
+
+    private suspend fun ringingIds(): List<Long> =
+        repository.getRingingAlarmsStream().first().map { it.alarm.id }
+
+    private fun nowMillis(): Long = now.toInstant().toEpochMilli()
 
     /** Adds [alarm] and lets it ring at 7:00. The clock stays there. */
     private suspend fun ringing(alarm: NewAlarm): Long {

@@ -9,6 +9,8 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.Vibration
+import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -39,15 +41,17 @@ class AlarmSoundPlayerTest {
 
     private val opened = mutableListOf<FakePlayback>()
     private val gone = mutableSetOf<String>()
+    private var refusedGains: ClosedFloatingPointRange<Float> = 2f..2f
     private val player = AlarmSoundPlayer(
         context, dispatcher,
         openSound = { _, uri -> open(uri.toString()) },
         openTone = { open(TONE) },
+        elapsedRealtime = { scheduler.currentTime },
     )
 
     private fun open(name: String): Playback {
         if (name in gone) error("$name is gone")
-        return FakePlayback(name).also { opened += it }
+        return FakePlayback(name, canSetVolume = { it !in refusedGains }).also { opened += it }
     }
 
     private val sounding get() = opened.filter { it.isSounding }.map { it.name }
@@ -225,8 +229,106 @@ class AlarmSoundPlayerTest {
     }
 
     @Test
+    fun volume_risesToExactlyFull_withoutTouchingThePhonesVolume() {
+        val manager = context.getSystemService(AudioManager::class.java)
+        val phoneVolume = manager.getStreamVolume(AudioManager.STREAM_ALARM)
+        player.play(CUSTOM, Vibration.BASIC, RISE)
+        scheduler.runCurrent()
+        val sound = opened.single()
+        assertTrue("${sound.gainAtStart}", sound.gainAtStart in 0.001f..0.05f)
+        assertTrue("the vibration does not wait", vibrator.isVibrating)
+
+        scheduler.advanceTimeBy(15_000)
+        assertTrue("${sound.gain}", sound.gain in 0.1f..0.6f)
+        scheduler.advanceTimeBy(14_000)
+        assertTrue("${sound.gain}", sound.gain < 1f)
+        scheduler.advanceTimeBy(1_200)
+        assertEquals(1f, sound.gain, 0f)
+
+        val gains = sound.gains.toList()
+        assertEquals(gains.sorted(), gains)
+        assertEquals(1f, gains.max(), 0f)
+        scheduler.advanceTimeBy(60_000)
+        assertEquals("nothing else to do", gains, sound.gains)
+        assertEquals(phoneVolume, manager.getStreamVolume(AudioManager.STREAM_ALARM))
+    }
+
+    @Test
+    fun withoutARise_itStartsWithTheFullVolume() {
+        player.play(CUSTOM, Vibration.NONE)
+        scheduler.advanceTimeBy(1_000)
+        assertEquals(1f, opened.single().gainAtStart, 0f)
+        assertEquals(1f, opened.single().gain, 0f)
+    }
+
+    @Test
+    fun anotherSound_goesOnWithTheRise() {
+        player.play(CUSTOM, Vibration.NONE, RISE)
+        scheduler.advanceTimeBy(15_000)
+        val reached = opened.last().gain
+        opened.last().fail()
+        scheduler.runCurrent()
+        assertEquals(listOf(DEFAULT), sounding)
+        assertTrue(opened.last().gainAtStart >= reached)
+
+        // The time that it had when it started is the one that counts.
+        player.play(CUSTOM, Vibration.NONE, Duration.ofSeconds(60))
+        scheduler.advanceTimeBy(100)
+        assertTrue(opened.last().gainAtStart >= reached)
+        assertTrue(opened.last().gainAtStart < 1f)
+        scheduler.advanceTimeBy(15_200)
+        assertEquals(1f, opened.last().gain, 0f)
+
+        player.play(AlarmSound.PhoneDefault, Vibration.NONE, RISE)
+        scheduler.runCurrent()
+        assertEquals("already full", 1f, opened.last().gainAtStart, 0f)
+    }
+
+    @Test
+    fun afterStop_itRisesAgain() {
+        player.play(CUSTOM, Vibration.NONE, RISE)
+        scheduler.advanceTimeBy(40_000)
+        player.stop()
+        val stopped = opened.last()
+        val gains = stopped.gains.toList()
+
+        player.play(CUSTOM, Vibration.NONE, RISE)
+        scheduler.advanceTimeBy(1_000)
+        assertTrue(opened.last().gain < 0.1f)
+        assertEquals("the old one is left alone", gains, stopped.gains)
+    }
+
+    @Test
+    fun volumeThatCannotRise_becomesFull() {
+        refusedGains = 0.3f..0.99f
+        player.play(CUSTOM, Vibration.NONE, RISE)
+        scheduler.advanceTimeBy(29_000)
+        assertEquals(1, opened.size)
+        assertEquals(1f, opened.single().gain, 0f)
+    }
+
+    @Test
+    fun volumeThatCannotChangeAnyMore_isReplacedByAFullSound() {
+        refusedGains = 0.3f..1f
+        player.play(CUSTOM, Vibration.NONE, RISE)
+        scheduler.advanceTimeBy(29_000)
+        assertEquals(listOf(DEFAULT), sounding)
+        assertEquals(1f, opened.last().gain, 0f)
+    }
+
+    @Test
+    fun volumeThatCannotBeSetAtTheStart_soundsAnyway() {
+        refusedGains = 0f..1f
+        player.play(CUSTOM, Vibration.NONE, RISE)
+        scheduler.advanceTimeBy(5_000)
+        assertEquals(1, sounding.size)
+        assertEquals(1f, opened.last().gain, 0f)
+    }
+
+    @Test
     fun generatedTone_canBePlayedAndReleasedTwice() {
         val tone = TonePlayback()
+        tone.setVolume(0.5f)
         tone.start(onFailure = {})
         tone.release()
         tone.release()
@@ -237,14 +339,16 @@ class AlarmSoundPlayerTest {
         val DEFAULT: String =
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM).toString()
         const val TONE = "tone"
+        val RISE: Duration = Duration.ofSeconds(30)
     }
 }
 
-/** Remembers whether it sounds. */
+/** Remembers whether it sounds, and how loud. */
 internal class FakePlayback(
     val name: String,
     private val onStart: () -> Unit = {},
     private val onRelease: () -> Unit = {},
+    private val canSetVolume: (Float) -> Boolean = { true },
 ) : Playback {
 
     @Volatile
@@ -256,13 +360,27 @@ internal class FakePlayback(
         private set
     private var onFailure: () -> Unit = {}
 
+    /** Every volume that was set. */
+    val gains: MutableList<Float> = CopyOnWriteArrayList()
+    val gain: Float get() = gains.lastOrNull() ?: 1f
+
+    @Volatile
+    var gainAtStart = 0f
+        private set
+
     fun fail() = onFailure()
 
     override fun start(onFailure: () -> Unit) {
         this.onFailure = onFailure
+        gainAtStart = gain
         wasStarted = true
         isSounding = true
         onStart()
+    }
+
+    override fun setVolume(gain: Float) {
+        check(canSetVolume(gain)) { "refused" }
+        gains += gain
     }
 
     override fun release() {

@@ -93,13 +93,23 @@ class RingingScreenTest {
         composeRule.onNodeWithText("8:35").performScrollTo().assertIsDisplayed()
     }
 
+    @Test
+    fun whenItCannotBeSnoozed_onlyStopIsShown() {
+        composeRule.setContent { Screen(listOf(workAlarm), canSnooze = false) }
+
+        button(R.string.action_snooze).assertDoesNotExist()
+        button(R.string.action_stop).assertIsDisplayed().performClick()
+        assertEquals(listOf("stop"), actions)
+    }
+
     @Composable
-    private fun Screen(alarms: List<Alarm>) {
+    private fun Screen(alarms: List<Alarm>, canSnooze: Boolean = true) {
         FonkyWatchTheme(isDark = true) {
             RingingScreen(
                 alarms = alarms,
                 now = LocalTime.of(8, 36),
                 is24Hour = true,
+                canSnooze = canSnooze,
                 onSnooze = { actions += "snooze" },
                 onStop = { actions += "stop" },
             )

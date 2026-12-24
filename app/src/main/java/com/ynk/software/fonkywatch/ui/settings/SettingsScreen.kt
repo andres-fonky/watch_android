@@ -19,9 +19,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -30,6 +33,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -38,23 +42,29 @@ import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmVolume
 import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.UpcomingNotice
+import com.ynk.software.fonkywatch.ui.alarms.AlarmProblem
 import com.ynk.software.fonkywatch.ui.alarms.OptionListDialog
 import com.ynk.software.fonkywatch.ui.alarms.SoundSamplePlayer
+import com.ynk.software.fonkywatch.ui.alarms.canShowRingingNotification
+import com.ynk.software.fonkywatch.ui.alarms.canUseFullScreen
 import com.ynk.software.fonkywatch.ui.alarms.nameRes
 import com.ynk.software.fonkywatch.ui.alarms.optionKey
 import com.ynk.software.fonkywatch.ui.alarms.rememberSoundSamplePlayer
+import com.ynk.software.fonkywatch.ui.alarms.settings
 import com.ynk.software.fonkywatch.ui.alarms.soundName
 import com.ynk.software.fonkywatch.ui.alarms.soundOptions
 import com.ynk.software.fonkywatch.ui.alarms.vibrationName
 import com.ynk.software.fonkywatch.ui.alarms.vibrationOptions
 import com.ynk.software.fonkywatch.ui.components.TitledScreen
+import com.ynk.software.fonkywatch.ui.openPhoneSettings
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import kotlin.math.roundToInt
 
 /** The settings that open a list to choose from. */
 enum class SettingList {
     LANGUAGE, STYLE, ALARMS_TIME_FORMAT, CLOCK_TIME_FORMAT, FIRST_DAY, START_SCREEN,
-    NEW_ALARM_SOUND, NEW_ALARM_VIBRATION, UPCOMING_NOTICE,
+    NEW_ALARM_SOUND, NEW_ALARM_VIBRATION, UPCOMING_NOTICE, SNOOZE_TIME, SNOOZE_LIMIT, RING_LIMIT,
+    VOLUME_RISE, VOLUME_BUTTONS, FACE_DOWN,
 }
 
 @Composable
@@ -69,12 +79,26 @@ fun SettingsScreen(
     var openList by rememberSaveable { mutableStateOf<SettingList?>(null) }
 
     val notifications = rememberNotificationAccess()
+    val context = LocalContext.current
+    var canNotifyRinging by remember(context) {
+        mutableStateOf(context.canShowRingingNotification())
+    }
+    var canUseFullScreen by remember(context) { mutableStateOf(context.canUseFullScreen()) }
+    // On every return to the app, because the user can change them in the phone.
+    LifecycleResumeEffect(context) {
+        canNotifyRinging = context.canShowRingingNotification()
+        canUseFullScreen = context.canUseFullScreen()
+        onPauseOrDispose {}
+    }
 
     BackHandler(onBack = onBack)
     SettingsScreen(
         uiState = uiState,
         canNotify = notifications.isAllowed,
+        canNotifyRinging = canNotifyRinging,
+        canUseFullScreen = canUseFullScreen,
         onOpenNotificationSettings = notifications::openPhoneSettings,
+        onPermissionClick = { context.openPhoneSettings(it.settings(context)) },
         // Quick taps must not replace the list that is already open.
         onListClick = { list -> if (openList == null) openList = list },
         onAlarmVolumeChange = viewModel::setAlarmVolume,
@@ -183,6 +207,48 @@ private fun SettingListDialog(
             },
             onClose = onClose,
         )
+        SettingList.SNOOZE_TIME -> OptionListDialog(
+            title = title,
+            options = snoozeTimeOptions(),
+            selectedKey = settings.snoozeTime.name,
+            onSelect = { viewModel.updateSettings { copy(snoozeTime = it) } },
+            onClose = onClose,
+        )
+        SettingList.SNOOZE_LIMIT -> OptionListDialog(
+            title = title,
+            options = snoozeLimitOptions(),
+            selectedKey = settings.snoozeLimit.name,
+            onSelect = { viewModel.updateSettings { copy(snoozeLimit = it) } },
+            onClose = onClose,
+        )
+        SettingList.RING_LIMIT -> OptionListDialog(
+            title = title,
+            options = ringLimitOptions(),
+            selectedKey = settings.ringLimit.name,
+            onSelect = { viewModel.updateSettings { copy(ringLimit = it) } },
+            onClose = onClose,
+        )
+        SettingList.VOLUME_RISE -> OptionListDialog(
+            title = title,
+            options = volumeRiseOptions(),
+            selectedKey = settings.volumeRise.name,
+            onSelect = { viewModel.updateSettings { copy(volumeRise = it) } },
+            onClose = onClose,
+        )
+        SettingList.VOLUME_BUTTONS -> OptionListDialog(
+            title = title,
+            options = volumeButtonsOptions(),
+            selectedKey = settings.volumeButtons.name,
+            onSelect = { viewModel.updateSettings { copy(volumeButtons = it) } },
+            onClose = onClose,
+        )
+        SettingList.FACE_DOWN -> OptionListDialog(
+            title = title,
+            options = faceDownOptions(),
+            selectedKey = settings.faceDown.name,
+            onSelect = { viewModel.updateSettings { copy(faceDown = it) } },
+            onClose = onClose,
+        )
     }
 }
 
@@ -197,15 +263,29 @@ private val SettingList.title: Int
         SettingList.NEW_ALARM_SOUND -> R.string.settings_new_alarm_sound
         SettingList.NEW_ALARM_VIBRATION -> R.string.settings_new_alarm_vibration
         SettingList.UPCOMING_NOTICE -> R.string.settings_upcoming_notice
+        SettingList.SNOOZE_TIME -> R.string.settings_snooze_time
+        SettingList.SNOOZE_LIMIT -> R.string.settings_snooze_limit
+        SettingList.RING_LIMIT -> R.string.settings_ring_limit
+        SettingList.VOLUME_RISE -> R.string.settings_volume_rise
+        SettingList.VOLUME_BUTTONS -> R.string.settings_volume_buttons
+        SettingList.FACE_DOWN -> R.string.settings_face_down
     }
 
+/**
+ * @param canNotify whether the phone lets the app announce the alarms.
+ * @param canNotifyRinging whether it lets the app notify that an alarm rings.
+ * @param canUseFullScreen whether a ringing alarm can open its screen by itself.
+ */
 @Composable
 fun SettingsScreen(
     uiState: SettingsUiState,
     canNotify: Boolean,
+    canNotifyRinging: Boolean,
+    canUseFullScreen: Boolean,
     onListClick: (SettingList) -> Unit,
     onAlarmVolumeChange: (Int) -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onPermissionClick: (AlarmProblem) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -279,6 +359,46 @@ fun SettingsScreen(
             if (settings.upcomingNotice != UpcomingNotice.NONE && !canNotify) {
                 NotificationsOffRow(onClick = onOpenNotificationSettings)
             }
+            SettingRow(
+                list = SettingList.SNOOZE_TIME,
+                value = snoozeTimeName(settings.snoozeTime),
+                onClick = onListClick,
+            )
+            SettingRow(
+                list = SettingList.SNOOZE_LIMIT,
+                value = snoozeLimitName(settings.snoozeLimit),
+                onClick = onListClick,
+            )
+            SettingRow(
+                list = SettingList.RING_LIMIT,
+                value = ringLimitName(settings.ringLimit),
+                onClick = onListClick,
+            )
+            SettingRow(
+                list = SettingList.VOLUME_RISE,
+                value = volumeRiseName(settings.volumeRise),
+                onClick = onListClick,
+            )
+            SettingRow(
+                list = SettingList.VOLUME_BUTTONS,
+                value = volumeButtonsName(settings.volumeButtons),
+                onClick = onListClick,
+            )
+            SettingRow(
+                list = SettingList.FACE_DOWN,
+                value = faceDownName(settings.faceDown),
+                onClick = onListClick,
+            )
+            PermissionRow(
+                title = stringResource(R.string.settings_notification_permission),
+                isAllowed = canNotifyRinging,
+                onClick = { onPermissionClick(AlarmProblem.NOTIFICATIONS) },
+            )
+            PermissionRow(
+                title = stringResource(R.string.settings_full_screen_permission),
+                isAllowed = canUseFullScreen,
+                onClick = { onPermissionClick(AlarmProblem.FULL_SCREEN) },
+            )
         }
     }
 }
@@ -317,16 +437,59 @@ private fun SettingRow(
     onClick: (SettingList) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    SettingRow(
+        title = stringResource(list.title),
+        value = value,
+        onClick = { onClick(list) },
+        modifier = modifier,
+    )
+}
+
+/** Whether the phone gives a permission. A tap opens the phone's screen that changes it. */
+@Composable
+private fun PermissionRow(
+    title: String,
+    isAllowed: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SettingRow(
+        title = title,
+        value = stringResource(
+            if (isAllowed) {
+                R.string.settings_permission_allowed
+            } else {
+                R.string.settings_permission_not_allowed
+            },
+        ),
+        onClick = onClick,
+        modifier = modifier,
+        valueColor = if (isAllowed) {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        } else {
+            MaterialTheme.colorScheme.error
+        },
+    )
+}
+
+@Composable
+private fun SettingRow(
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    valueColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
     Column(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = { onClick(list) })
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(text = stringResource(list.title), style = MaterialTheme.typography.bodyLarge)
-        SecondaryText(value)
+        Text(text = title, style = MaterialTheme.typography.bodyLarge)
+        SecondaryText(value, color = valueColor)
     }
 }
 
@@ -357,18 +520,21 @@ private fun VolumeSetting(
 }
 
 @Composable
-private fun SecondaryText(text: String) {
+private fun SecondaryText(
+    text: String,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
     Text(
         text = text,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = color,
         style = MaterialTheme.typography.bodyMedium,
     )
 }
 
-@Preview(name = "Spanish", locale = "es", heightDp = 900)
-@Preview(name = "English", locale = "en", heightDp = 900)
-@Preview(name = "Dark", locale = "es", heightDp = 900, uiMode = UI_MODE_NIGHT_YES)
-@Preview(name = "Large text", locale = "es", widthDp = 320, heightDp = 1400, fontScale = 2f)
+@Preview(name = "Spanish", locale = "es", heightDp = 1500)
+@Preview(name = "English", locale = "en", heightDp = 1500)
+@Preview(name = "Dark", locale = "es", heightDp = 1500, uiMode = UI_MODE_NIGHT_YES)
+@Preview(name = "Large text", locale = "es", widthDp = 320, heightDp = 2800, fontScale = 2f)
 @Composable
 private fun SettingsPreview() {
     FonkyWatchTheme {
@@ -383,9 +549,12 @@ private fun SettingsPreview() {
                 isLoading = false,
             ),
             canNotify = false,
+            canNotifyRinging = false,
+            canUseFullScreen = true,
             onListClick = {},
             onAlarmVolumeChange = {},
             onOpenNotificationSettings = {},
+            onPermissionClick = {},
             onBack = {},
         )
     }

@@ -44,12 +44,16 @@ import com.ynk.software.fonkywatch.ui.alarms.alarmTimeText
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.LocalTime
 
-/** The current time, the ringing [alarms] and the two buttons, which apply to all of them. */
+/**
+ * The current time, the ringing [alarms] and the two buttons, which apply to all of them. Without
+ * [canSnooze] there is only the one that stops them.
+ */
 @Composable
 fun RingingScreen(
     alarms: List<Alarm>,
     now: LocalTime,
     is24Hour: Boolean,
+    canSnooze: Boolean,
     onSnooze: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
@@ -63,6 +67,7 @@ fun RingingScreen(
                 ) {
                     RingingAlarms(alarms, now, is24Hour, Modifier.weight(1f).fillMaxHeight())
                     RingingButtons(
+                        canSnooze = canSnooze,
                         onSnooze = onSnooze,
                         onStop = onStop,
                         modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
@@ -74,7 +79,7 @@ fun RingingScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     RingingAlarms(alarms, now, is24Hour, Modifier.weight(1f).fillMaxWidth())
-                    RingingButtons(onSnooze, onStop, Modifier.widthIn(max = 480.dp))
+                    RingingButtons(canSnooze, onSnooze, onStop, Modifier.widthIn(max = 480.dp))
                 }
             }
         }
@@ -134,6 +139,7 @@ private fun RingingAlarms(
  */
 @Composable
 private fun RingingButtons(
+    canSnooze: Boolean,
     onSnooze: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
@@ -147,14 +153,16 @@ private fun RingingButtons(
             contentColor = MaterialTheme.colorScheme.onTertiary,
             minHeight = 72.dp,
         )
-        RingingButton(
-            text = stringResource(R.string.action_snooze),
-            icon = R.drawable.ic_timer,
-            onClick = onSnooze,
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            minHeight = 112.dp,
-        )
+        if (canSnooze) {
+            RingingButton(
+                text = stringResource(R.string.action_snooze),
+                icon = R.drawable.ic_timer,
+                onClick = onSnooze,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                minHeight = 112.dp,
+            )
+        }
     }
 }
 
@@ -202,12 +210,17 @@ private val previewAlarms = listOf(
 )
 
 @Composable
-private fun RingingPreview(alarms: List<Alarm>, is24Hour: Boolean = true) {
+private fun RingingPreview(
+    alarms: List<Alarm>,
+    is24Hour: Boolean = true,
+    canSnooze: Boolean = true,
+) {
     FonkyWatchTheme {
         RingingScreen(
             alarms = alarms,
             now = LocalTime.of(8, 36),
             is24Hour = is24Hour,
+            canSnooze = canSnooze,
             onSnooze = {},
             onStop = {},
         )
@@ -227,6 +240,12 @@ private fun RingingOnePreview() {
 @Composable
 private fun RingingWithoutLabelPreview() {
     RingingPreview(listOf(previewAlarm.copy(label = null)))
+}
+
+@Preview(locale = "es")
+@Composable
+private fun RingingWithoutSnoozePreview() {
+    RingingPreview(listOf(previewAlarm), canSnooze = false)
 }
 
 @Preview(name = "Spanish", locale = "es")

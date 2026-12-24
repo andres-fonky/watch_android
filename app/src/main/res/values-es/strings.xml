@@ -109,6 +109,36 @@
     <string name="settings_upcoming_notice_30">30 minutos antes</string>
     <string name="settings_upcoming_notice_60">1 hora antes</string>
     <string name="settings_notifications_off">El móvil no permite las notificaciones de esta app. Pulsa para cambiarlo.</string>
+    <string name="settings_snooze_time">Tiempo de posponer</string>
+    <plurals name="settings_minutes">
+        <item quantity="one">%d minuto</item>
+        <item quantity="many">%d de minutos</item>
+        <item quantity="other">%d minutos</item>
+    </plurals>
+    <string name="settings_snooze_limit">Veces que se puede posponer</string>
+    <plurals name="settings_snooze_limit_times">
+        <item quantity="one">%d vez</item>
+        <item quantity="many">%d de veces</item>
+        <item quantity="other">%d veces</item>
+    </plurals>
+    <string name="settings_snooze_limit_none">Sin límite</string>
+    <string name="settings_ring_limit">Parar sola si nadie responde</string>
+    <string name="settings_ring_limit_never">Nunca</string>
+    <string name="settings_volume_rise">Subir el volumen poco a poco</string>
+    <string name="settings_volume_rise_none">No</string>
+    <plurals name="settings_seconds">
+        <item quantity="one">%d segundo</item>
+        <item quantity="many">%d de segundos</item>
+        <item quantity="other">%d segundos</item>
+    </plurals>
+    <string name="settings_volume_buttons">Botones de volumen al sonar</string>
+    <string name="settings_volume_buttons_volume">Cambiar el volumen</string>
+    <string name="settings_face_down">Poner el móvil boca abajo al sonar</string>
+    <string name="settings_face_down_nothing">Nada</string>
+    <string name="settings_notification_permission">Permiso de notificaciones</string>
+    <string name="settings_full_screen_permission">Permiso de pantalla completa</string>
+    <string name="settings_permission_allowed">Permitido</string>
+    <string name="settings_permission_not_allowed">No permitido</string>
     <string name="upcoming_alarm_channel">Próximas alarmas</string>
     <string name="upcoming_alarm_title">Próxima alarma</string>
     <string name="upcoming_alarm_text">%1$s · %2$s</string>

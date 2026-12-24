@@ -62,6 +62,55 @@ class DataStoreRingStoreTest {
     }
 
     @Test
+    fun snoozeCounts_areStillThereWithANewDataStoreOnTheSameFile() = runTest {
+        val firstJob = Job()
+        val store = DataStoreRingStore(dataStore(firstJob))
+        store.put(Ring.Ringing(1, since = 100, snoozes = 2))
+        store.put(Ring.Snoozed(2, until = 200, snoozes = 1))
+        store.put(Ring.Snoozed(3, until = 300, snoozes = 5))
+        // A new ring starts without a count.
+        store.put(Ring.Ringing(3, since = 400))
+        firstJob.cancelAndJoin()
+
+        val expected = setOf(
+            Ring.Ringing(1, since = 100, snoozes = 2),
+            Ring.Snoozed(2, until = 200, snoozes = 1),
+            Ring.Ringing(3, since = 400, snoozes = 0),
+        )
+        assertEquals(expected, DataStoreRingStore(dataStore()).rings())
+    }
+
+    @Test
+    fun fileOfAnOlderVersion_hasNoCounts() = runTest {
+        val dataStore = dataStore()
+        dataStore.edit {
+            it[longPreferencesKey("ringing_1")] = 100
+            it[longPreferencesKey("snoozed_2")] = 200
+        }
+
+        val expected = setOf(
+            Ring.Ringing(1, since = 100, snoozes = 0),
+            Ring.Snoozed(2, until = 200, snoozes = 0),
+        )
+        assertEquals(expected, DataStoreRingStore(dataStore).rings())
+    }
+
+    @Test
+    fun damagedCounts_neverLoseTheRing() = runTest {
+        val dataStore = dataStore()
+        dataStore.edit {
+            it[longPreferencesKey("ringing_1")] = 100
+            it[stringPreferencesKey("snoozes_1")] = "two"
+            it[longPreferencesKey("ringing_2")] = 100
+            it[longPreferencesKey("snoozes_2")] = -1
+            it[longPreferencesKey("snoozes_3")] = 1
+        }
+
+        val expected = setOf<Ring>(Ring.Ringing(1, since = 100), Ring.Ringing(2, since = 100))
+        assertEquals(expected, DataStoreRingStore(dataStore).rings())
+    }
+
+    @Test
     fun everyChange_isEmitted() = runTest {
         val store = DataStoreRingStore(dataStore())
         val emissions = mutableListOf<List<Ring>>()

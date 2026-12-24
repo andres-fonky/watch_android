@@ -72,6 +72,26 @@ class RingingViewModelTest {
         assertTrue(viewModel.uiState.value.isOver)
     }
 
+    @Test
+    fun canSnooze_ifAnyAlarmCan_orSomethingUnknownRings() = runTest {
+        val ringing = MutableStateFlow(emptyList<RingingAlarm>())
+        val unknown = MutableStateFlow(true)
+        val viewModel = RingingViewModel(ringing, FixedSettings(AppSettings()), unknown)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        assertTrue(viewModel.uiState.value.canSnooze)
+
+        val atLimit = RingingAlarm(alarm, since = 100, canSnooze = false)
+        ringing.value = listOf(atLimit)
+        assertTrue(viewModel.uiState.value.canSnooze)
+        unknown.value = false
+        assertFalse(viewModel.uiState.value.canSnooze)
+
+        ringing.value = listOf(atLimit, RingingAlarm(alarm.copy(id = 2), since = 200))
+        assertTrue(viewModel.uiState.value.canSnooze)
+    }
+
     private class FixedSettings(private val settings: AppSettings) : SettingsRepository {
 
         override fun getSettingsStream(): Flow<AppSettings> = flowOf(settings)

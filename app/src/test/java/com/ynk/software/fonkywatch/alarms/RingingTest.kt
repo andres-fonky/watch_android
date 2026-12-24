@@ -11,20 +11,30 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.VibratorManager
 import com.ynk.software.fonkywatch.data.AlarmSound
+import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.DataStoreRingStore
+import com.ynk.software.fonkywatch.data.DataStoreSettingsRepository
+import com.ynk.software.fonkywatch.data.FaceDownAction
 import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.PhoneAlarmScheduler
 import com.ynk.software.fonkywatch.data.Ring
+import com.ynk.software.fonkywatch.data.RingLimit
 import com.ynk.software.fonkywatch.data.RoomAlarmRepository
+import com.ynk.software.fonkywatch.data.SnoozeLimit
 import com.ynk.software.fonkywatch.data.Vibration
+import com.ynk.software.fonkywatch.data.VolumeRise
 import com.ynk.software.fonkywatch.data.database.FonkyWatchDatabase
+import com.ynk.software.fonkywatch.data.settingsDataStore
 import com.ynk.software.fonkywatch.ui.ringing.RingingActivity
+import java.time.Duration
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
@@ -49,7 +59,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
+import org.robolectric.shadows.SensorEventBuilder
 import org.robolectric.shadows.ShadowAlarmManager
+import org.robolectric.shadows.ShadowPowerManager
+import org.robolectric.shadows.ShadowSensor
 
 /** The receivers, the service and the notifications together, with the app's own storage. */
 @RunWith(RobolectricTestRunner::class)
@@ -64,6 +77,9 @@ class RingingTest {
     private lateinit var repository: RoomAlarmRepository
     private lateinit var due: ZonedDateTime
     private var service: ServiceController<RingingService>? = null
+    private var sensorNanos = 0L
+    private val accelerometer = ShadowSensor.newInstance(Sensor.TYPE_ACCELEROMETER)
+    private val sensors = shadowOf(context.getSystemService(SensorManager::class.java))
 
     private val sounding get() = synchronized(opened) { opened.filter { it.isSounding }.map { it.name } }
 
@@ -73,6 +89,7 @@ class RingingTest {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         forgetStorage()
+        changeSettings { AppSettings() }
         RingHandover.reset()
         database = FonkyWatchDatabase.getInstance(context)
         repository = RoomAlarmRepository.create(context)
@@ -92,6 +109,7 @@ class RingingTest {
         RingingService.createPlayer = ::AlarmSoundPlayer
         database.close()
         forgetStorage()
+        changeSettings { AppSettings() }
         TimeZone.setDefault(phoneZone)
     }
 
@@ -250,7 +268,7 @@ class RingingTest {
     @Test
     fun unansweredAlarm_stopsAtTheLimit_andIsShownAsMissed() = runBlocking<Unit> {
         val id = addAlarmDueNow(label = "Gym")
-        putRinging(id, ago = RoomAlarmRepository.RING_LIMIT_MILLIS - 500)
+        putRinging(id, ago = TEN_MINUTES - 500)
         startService()
         await("sound") { sounding.isNotEmpty() }
 
@@ -270,7 +288,7 @@ class RingingTest {
     fun limitAlarm_stopsWhatADeadProcessLeft() = runBlocking<Unit> {
         val old = addAlarmDueNow()
         val recent = addAlarmDueNow()
-        putRinging(old, ago = RoomAlarmRepository.RING_LIMIT_MILLIS)
+        putRinging(old, ago = TEN_MINUTES)
         putRinging(recent)
 
         sendAndAwaitEnd(RingActionReceiver.limitIntent(context))
@@ -322,10 +340,7 @@ class RingingTest {
     fun refusedService_ringsWithANotification() = runBlocking<Unit> {
         val id = addAlarmDueNow(label = "Gym")
         putRinging(id)
-        val refusing = object : ContextWrapper(context) {
-            override fun startForegroundService(service: Intent) =
-                throw IllegalStateException("not allowed")
-        }
+        val refusing = refusingContext()
 
         assertFalse(startRinging(refusing))
 
@@ -341,10 +356,7 @@ class RingingTest {
 
     @Test
     fun refusedService_onlySoundsOrVibratesAsTheAlarmDoes() = runBlocking<Unit> {
-        val refusing = object : ContextWrapper(context) {
-            override fun startForegroundService(service: Intent) =
-                throw IllegalStateException("not allowed")
-        }
+        val refusing = refusingContext()
         listOf(
             AlarmSound.Silent to Vibration.FAST,
             BELLS to Vibration.NONE,
@@ -362,6 +374,250 @@ class RingingTest {
             assertEquals("$vibration", vibration != Vibration.NONE, channel.shouldVibrate())
             sendAndAwaitEnd(RingActionReceiver.stopIntent(context))
         }
+    }
+
+    @Test
+    fun snooze_leavesTheAlarmThatIsAtItsLimit_withoutACut() = runBlocking<Unit> {
+        changeSettings { copy(snoozeLimit = SnoozeLimit.ONCE) }
+        val first = addAlarmDueNow()
+        val atLimit = addAlarmDueNow()
+        putRinging(first, ago = 1_000)
+        putRinging(atLimit, snoozes = 1)
+        startService()
+        await("both") { ringingNotification()?.title() == "2 alarms" }
+        assertEquals(listOf("Snooze", "Stop"), ringingNotification()?.buttons())
+
+        sendAndAwaitEnd(RingActionReceiver.snoozeIntent(context))
+
+        await("one") { ringingNotification()?.title() == "Alarm" }
+        assertEquals(listOf("Stop"), ringingNotification()?.buttons())
+        assertEquals(listOf(atLimit), ringingIds())
+        assertNotNull(snoozedNotification(first))
+        assertEquals(listOf(BELLS.uri), sounding)
+        assertEquals("the sound goes on", 1, opened.size)
+
+        // An old notification may still have the button.
+        sendAndAwaitEnd(RingActionReceiver.snoozeIntent(context))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(BELLS.uri), sounding)
+        assertEquals(1, opened.size)
+
+        sendAndAwaitEnd(RingActionReceiver.stopIntent(context))
+        awaitServiceEnd()
+    }
+
+    @Test
+    fun snooze_changesToTheSoundOfTheAlarmThatGoesOn() = runBlocking<Unit> {
+        changeSettings { copy(snoozeLimit = SnoozeLimit.ONCE) }
+        val birds = AlarmSound.Custom("content://sounds/2", "Birds")
+        putRinging(addAlarmDueNow(), ago = 1_000)
+        putRinging(addAlarmDueNow(sound = birds), snoozes = 1)
+        startService()
+        await("sound") { sounding == listOf(BELLS.uri) }
+
+        RingingService.silence(onlySnoozable = true)
+
+        assertEquals(listOf(birds.uri), sounding)
+    }
+
+    @Test
+    fun refusedService_snoozeLeavesTheAlarmThatIsAtItsLimit() = runBlocking<Unit> {
+        changeSettings { copy(snoozeLimit = SnoozeLimit.ONCE) }
+        val first = addAlarmDueNow(label = "First")
+        val atLimit = addAlarmDueNow(label = "Second")
+        putRinging(first, ago = 1_000)
+        putRinging(atLimit, snoozes = 1)
+        startRinging(refusingContext())
+        val before = requireNotNull(shown(WITHOUT_SERVICE_ID, tag = null))
+        assertEquals(listOf("Snooze", "Stop"), before.buttons())
+
+        sendAndAwaitEnd(RingActionReceiver.snoozeIntent(context))
+
+        val after = requireNotNull(shown(WITHOUT_SERVICE_ID, tag = null))
+        assertTrue(after.text(), after.text().endsWith(" · Second"))
+        assertEquals(listOf("Stop"), after.buttons())
+        // An update of the same notification, which Android does not start again.
+        assertEquals(before.channelId, after.channelId)
+        assertTrue(after.flags and Notification.FLAG_INSISTENT != 0)
+        assertTrue(after.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertNotNull(limitAlarm())
+        assertNotNull(snoozedNotification(first))
+
+        sendAndAwaitEnd(RingActionReceiver.stopIntent(context))
+        assertNull(shown(WITHOUT_SERVICE_ID, tag = null))
+    }
+
+    @Test
+    fun snoozeBeforeTheServiceReadsTheAlarms_onlyCountsForTheOnesThatCan() = runBlocking<Unit> {
+        changeSettings { copy(snoozeLimit = SnoozeLimit.ONCE) }
+        val birds = AlarmSound.Custom("content://sounds/2", "Birds")
+        putRinging(addAlarmDueNow(), ago = 1_000)
+        putRinging(addAlarmDueNow(sound = birds), snoozes = 1)
+        startServiceWithoutReading()
+        RingingService.silence(onlySnoozable = true)
+
+        await("sound") { sounding.isNotEmpty() }
+
+        assertEquals(listOf(birds.uri), opened.map { it.name })
+    }
+
+    @Test
+    fun snoozeBeforeTheServiceReadsTheAlarm_neverSounds() = runBlocking<Unit> {
+        putRinging(addAlarmDueNow())
+        startServiceWithoutReading()
+        RingingService.silence(onlySnoozable = true)
+
+        sendAndAwaitEnd(RingActionReceiver.snoozeIntent(context))
+
+        awaitServiceEnd()
+        assertEquals(0, opened.size)
+    }
+
+    @Test
+    fun limitThatChangesWhileItRings_appliesAtOnce() = runBlocking<Unit> {
+        val id = addAlarmDueNow()
+        putRinging(id, ago = TEN_MINUTES - 60_000)
+        startService()
+        await("limit") { limitAlarm() != null }
+
+        changeSettings { copy(ringLimit = RingLimit.NEVER) }
+        await("no limit") { limitAlarm() == null }
+        shadowOf(Looper.getMainLooper()).idleFor(3, TimeUnit.HOURS)
+        assertEquals(listOf(BELLS.uri), sounding)
+        assertEquals(1, opened.size)
+        assertTrue("awake", ringingWakeLock().isHeld)
+
+        changeSettings { copy(ringLimit = RingLimit.TEN_MINUTES) }
+        await("limit again") { limitAlarm() != null }
+        assertEquals(listOf(id), ringingIds())
+        // Shorter than what it has rung already.
+        changeSettings { copy(ringLimit = RingLimit.FIVE_MINUTES) }
+        await("missed") {
+            shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS)
+            missedNotification(id) != null
+        }
+        awaitServiceEnd()
+        requireNotNull(service).destroy()
+        service = null
+        assertFalse(ringingWakeLock().isHeld)
+    }
+
+    @Test
+    fun fiveMinuteLimit_stopsTheAlarm() = runBlocking<Unit> {
+        changeSettings { copy(ringLimit = RingLimit.FIVE_MINUTES) }
+        val id = addAlarmDueNow()
+        putRinging(id, ago = Duration.ofMinutes(5).toMillis() - 500)
+        startService()
+        await("sound") { sounding.isNotEmpty() }
+        await("missed") {
+            shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS)
+            missedNotification(id) != null
+        }
+        awaitServiceEnd()
+    }
+
+    @Test
+    fun withoutTheStore_theLimitAlsoFollowsTheSettings() = runBlocking<Unit> {
+        changeSettings { copy(ringLimit = RingLimit.NEVER) }
+        startService(RingingService.intent(context, evenIfNoneIsStored = true))
+        await("sound") { sounding.size == 1 }
+        shadowOf(Looper.getMainLooper()).idleFor(3, TimeUnit.HOURS)
+        assertEquals(1, sounding.size)
+
+        changeSettings { copy(ringLimit = RingLimit.FIVE_MINUTES) }
+        // At once, because it has already rung for longer.
+        await("end") { sounding.isEmpty() }
+        awaitServiceEnd()
+    }
+
+    @Test
+    fun serviceClosedWhileItStoresTheMissedAlarms_letsThePhoneSleep() = runBlocking<Unit> {
+        val id = addAlarmDueNow()
+        putRinging(id, ago = 600_000 - 500)
+        startService()
+        await("sound") { sounding.isNotEmpty() }
+        val controller = requireNotNull(service)
+        // One task at a time, to close it as soon as it asks for it.
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (!shadowOf(controller.get()).isStoppedBySelf && System.nanoTime() < end) {
+            shadowOf(Looper.getMainLooper()).runOneTask()
+            Thread.sleep(1)
+        }
+
+        controller.destroy()
+        service = null
+
+        await("missed") { missedNotification(id) != null }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(ShadowPowerManager.getLatestWakeLock().isHeld)
+    }
+
+    @Test
+    fun volumeRise_startsQuiet() = runBlocking<Unit> {
+        changeSettings { copy(volumeRise = VolumeRise.SIXTY_SECONDS) }
+        ring(addAlarmDueNow())
+        assertTrue(opened.single().gainAtStart < 0.1f)
+    }
+
+    @Test
+    fun faceDown_snoozes() = runBlocking<Unit> {
+        addAccelerometer()
+        changeSettings { copy(faceDown = FaceDownAction.SNOOZE) }
+        val id = addAlarmDueNow()
+        ring(id)
+        await("listener") { isListeningToSensors() }
+
+        holdPhone(FACE_UP)
+        assertEquals(1, sounding.size)
+        holdPhone(FACE_DOWN)
+        awaitAnswer(RingActionReceiver.snoozeIntent(context))
+
+        awaitServiceEnd()
+        assertTrue(rings().single() is Ring.Snoozed)
+        assertFalse(isListeningToSensors())
+    }
+
+    @Test
+    fun faceDown_stops_evenIfAnotherAlarmStartedMeanwhile() = runBlocking<Unit> {
+        addAccelerometer()
+        changeSettings { copy(faceDown = FaceDownAction.STOP) }
+        ring(addAlarmDueNow())
+        await("listener") { isListeningToSensors() }
+        holdPhone(FACE_UP)
+        putRinging(addAlarmDueNow())
+        await("both") { ringingNotification()?.title() == "2 alarms" }
+
+        // It remembers that the phone was face up.
+        holdPhone(FACE_DOWN)
+        awaitAnswer(RingActionReceiver.stopIntent(context))
+
+        awaitServiceEnd()
+        assertEquals(emptyList<Ring>(), rings())
+    }
+
+    @Test
+    fun faceDown_doesNothing_unlessItIsChosen() = runBlocking<Unit> {
+        addAccelerometer()
+        ring(addAlarmDueNow())
+        await("notification") { limitAlarm() != null }
+        assertFalse(isListeningToSensors())
+
+        changeSettings { copy(faceDown = FaceDownAction.STOP) }
+        await("listener") { isListeningToSensors() }
+        changeSettings { copy(faceDown = FaceDownAction.NOTHING) }
+        await("no listener") { !isListeningToSensors() }
+        holdPhone(FACE_UP)
+        holdPhone(FACE_DOWN)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(BELLS.uri), sounding)
+    }
+
+    @Test
+    fun faceDownWithoutAnAccelerometer_stillRings() = runBlocking<Unit> {
+        changeSettings { copy(faceDown = FaceDownAction.STOP) }
+        ring(addAlarmDueNow())
+        await("notification") { limitAlarm() != null }
+        assertEquals(listOf(BELLS.uri), sounding)
     }
 
     @Test
@@ -434,6 +690,12 @@ class RingingTest {
             .startCommand(0, 1)
     }
 
+    /** The controller's startCommand also runs what waits for the main thread. */
+    private fun startServiceWithoutReading() {
+        service = Robolectric.buildService(RingingService::class.java).create()
+        requireNotNull(service).get().onStartCommand(null, 0, 1)
+    }
+
     private fun startedService(): Intent? = shadowOf(context).nextStartedService
 
     private fun awaitServiceEnd() {
@@ -469,8 +731,39 @@ class RingingTest {
 
     private fun store() = DataStoreRingStore.getInstance(context)
 
-    private suspend fun putRinging(id: Long, ago: Long = 0) =
-        store().put(Ring.Ringing(id, since = System.currentTimeMillis() - ago))
+    private suspend fun putRinging(id: Long, ago: Long = 0, snoozes: Int = 0) =
+        store().put(Ring.Ringing(id, since = System.currentTimeMillis() - ago, snoozes = snoozes))
+
+    private fun changeSettings(change: AppSettings.() -> AppSettings) = runBlocking {
+        DataStoreSettingsRepository(context.settingsDataStore).updateSettings(change)
+    }
+
+    /** Readings of one position for a second. */
+    private fun holdPhone(z: Float) = repeat(11) {
+        sensorNanos += TimeUnit.MILLISECONDS.toNanos(100)
+        val event = SensorEventBuilder.newBuilder(accelerometer, floatArrayOf(0f, 0f, z))
+            .setTimestamp(sensorNanos)
+            .build()
+        sensors.sendSensorEventToListeners(event)
+    }
+
+    private fun addAccelerometer() = sensors.addSensor(accelerometer)
+
+    private fun isListeningToSensors() = sensors.listeners.any { it is FaceDownListener }
+
+    /** The service sends the same as the notification's button. */
+    private fun awaitAnswer(expected: Intent) {
+        val sent = shadowOf(context).broadcastIntents.filter { it.filterEquals(expected) }
+        assertEquals(1, sent.size)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun Notification.buttons() = actions.map { it.title.toString() }
+
+    private fun refusingContext() = object : ContextWrapper(context) {
+        override fun startForegroundService(service: Intent) =
+            throw IllegalStateException("not allowed")
+    }
 
     private suspend fun putSnoozed(id: Long, until: Long = System.currentTimeMillis() + 300_000) =
         store().put(Ring.Snoozed(id, until))
@@ -479,6 +772,8 @@ class RingingTest {
 
     private suspend fun ringingIds(): List<Long> =
         rings().filterIsInstance<Ring.Ringing>().map { it.alarmId }
+
+    private fun ringingWakeLock() = ShadowPowerManager.getLatestWakeLock()
 
     private fun limitAlarm(): ShadowAlarmManager.ScheduledAlarm? =
         alarmManager.scheduledAlarms.find {
@@ -524,6 +819,10 @@ class RingingTest {
     }
 
     private companion object {
+        const val WITHOUT_SERVICE_ID = 3
+        val TEN_MINUTES = Duration.ofMinutes(10).toMillis()
+        const val FACE_UP = 9.8f
+        const val FACE_DOWN = -9.8f
         val BELLS = AlarmSound.Custom("content://sounds/1", "Bells")
     }
 }

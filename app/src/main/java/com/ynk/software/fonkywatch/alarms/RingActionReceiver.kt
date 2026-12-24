@@ -28,11 +28,11 @@ class RingActionReceiver : BroadcastReceiver() {
                 }
             }
             ACTION_SNOOZE -> {
-                RingingService.silence()
+                RingingService.silence(onlySnoozable = true)
                 runAsync(TAG) {
                     val repository = RoomAlarmRepository.create(context)
                     repository.snoozeRinging()
-                    RingingNotifier(context).dismissWithoutService()
+                    updateWithoutService(context, repository)
                     showSnoozes(context, repository)
                 }
             }
@@ -51,10 +51,19 @@ class RingActionReceiver : BroadcastReceiver() {
                 if (ringing.isEmpty()) {
                     RingingNotifier(context).dismissWithoutService()
                 } else {
-                    scheduleLimit(context, millisToLimit(ringing))
+                    val limit = ringSettings(context).first().ringLimit.duration
+                    scheduleLimit(context, millisToLimit(ringing, limit))
                 }
             }
         }
+    }
+
+    /** The alarms that could not be snoozed go on ringing, also when only a notification rings. */
+    private suspend fun updateWithoutService(context: Context, repository: RoomAlarmRepository) {
+        val goesOn = repository.getRingingAlarmsStream().first().isNotEmpty()
+        if (goesOn && !RingingService.isRunning) ringWithoutService(context)
+        // The service may also have started meanwhile, for another alarm.
+        if (!goesOn || RingingService.isRunning) RingingNotifier(context).dismissWithoutService()
     }
 
     companion object {
@@ -71,7 +80,7 @@ class RingActionReceiver : BroadcastReceiver() {
         /** Stops every ringing alarm. */
         fun stopIntent(context: Context): Intent = intent(context, ACTION_STOP)
 
-        /** Snoozes every ringing alarm. */
+        /** Snoozes every ringing alarm that can still be snoozed. The others go on ringing. */
         fun snoozeIntent(context: Context): Intent = intent(context, ACTION_SNOOZE)
 
         /** The URI tells the alarms apart, as in [AlarmReceiver]. */
@@ -82,8 +91,12 @@ class RingActionReceiver : BroadcastReceiver() {
 
         internal fun limitIntent(context: Context): Intent = intent(context, ACTION_LIMIT)
 
-        /** Stops the ringing some time after [millisToLimit] even if this process dies. */
-        internal fun scheduleLimit(context: Context, millisToLimit: Long) {
+        /**
+         * Stops the ringing some time after [millisToLimit] even if this process dies. With null
+         * nothing stops it.
+         */
+        internal fun scheduleLimit(context: Context, millisToLimit: Long?) {
+            if (millisToLimit == null) return cancelLimit(context)
             val alarmManager = context.getSystemService(AlarmManager::class.java)
             val operation = requireNotNull(limitOperation(context, PendingIntent.FLAG_UPDATE_CURRENT))
             val type = AlarmManager.ELAPSED_REALTIME_WAKEUP
@@ -123,12 +136,15 @@ class RingActionReceiver : BroadcastReceiver() {
     }
 }
 
-/** How long until the oldest of the [ringing] alarms has rung for too long. */
-internal fun millisToLimit(ringing: List<RingingAlarm>): Long {
-    val limit = RoomAlarmRepository.RING_LIMIT_MILLIS
-    val since = ringing.minOfOrNull { it.since } ?: return limit
+/**
+ * How long until the oldest of the [ringing] alarms has rung for the whole [limit]. Null if there is
+ * no limit.
+ */
+internal fun millisToLimit(ringing: List<RingingAlarm>, limit: Duration?): Long? {
+    val limitMillis = limit?.toMillis() ?: return null
+    val since = ringing.minOfOrNull { it.since } ?: return limitMillis
     // The clock may have changed since then.
-    return (since + limit - System.currentTimeMillis()).coerceIn(0, limit)
+    return (since + limitMillis - System.currentTimeMillis()).coerceIn(0, limitMillis)
 }
 
 /** Stops the alarms that have rung for too long, and tells the user that they missed them. */

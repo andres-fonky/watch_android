@@ -27,9 +27,20 @@ sealed interface Ring {
 
     val alarmId: Long
 
-    data class Ringing(override val alarmId: Long, val since: Long) : Ring
+    /** How many times this ring was snoozed already. */
+    val snoozes: Int
 
-    data class Snoozed(override val alarmId: Long, val until: Long) : Ring
+    data class Ringing(
+        override val alarmId: Long,
+        val since: Long,
+        override val snoozes: Int = 0,
+    ) : Ring
+
+    data class Snoozed(
+        override val alarmId: Long,
+        val until: Long,
+        override val snoozes: Int = 0,
+    ) : Ring
 }
 
 /** Remembers which alarms are ringing or snoozed, with at most one [Ring] per alarm. */
@@ -83,6 +94,10 @@ class DataStoreRingStore(private val dataStore: DataStore<Preferences>) : RingSt
                         is Ring.Snoozed ->
                             preferences[longPreferencesKey(SNOOZED + ring.alarmId)] = ring.until
                     }
+                    if (ring.snoozes > 0) {
+                        preferences[longPreferencesKey(SNOOZES + ring.alarmId)] =
+                            ring.snoozes.toLong()
+                    }
                 }
             }
         } catch (e: IOException) {
@@ -102,16 +117,24 @@ class DataStoreRingStore(private val dataStore: DataStore<Preferences>) : RingSt
         val time = value as? Long ?: return@mapNotNull null
         val id = key.name.substringAfter('_').toLongOrNull() ?: return@mapNotNull null
         when (key.name.substringBefore('_') + '_') {
-            RINGING -> Ring.Ringing(id, since = time)
-            SNOOZED -> Ring.Snoozed(id, until = time)
+            RINGING -> Ring.Ringing(id, since = time, snoozes = snoozesOf(id))
+            SNOOZED -> Ring.Snoozed(id, until = time, snoozes = snoozesOf(id))
             else -> null
         }
     }.associateBy { it.alarmId }
+
+    /** 0 if there is no count, as in the files of older versions. */
+    private fun Preferences.snoozesOf(id: Long): Int {
+        // Not with get, which throws if the value has another type.
+        val snoozes = asMap()[longPreferencesKey(SNOOZES + id)] as? Long ?: 0
+        return snoozes.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+    }
 
     companion object {
         private const val TAG = "RingStore"
         private const val RINGING = "ringing_"
         private const val SNOOZED = "snoozed_"
+        private const val SNOOZES = "snoozes_"
 
         @Volatile
         private var instance: DataStoreRingStore? = null

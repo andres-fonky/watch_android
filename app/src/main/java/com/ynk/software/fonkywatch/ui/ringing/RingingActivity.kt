@@ -1,7 +1,9 @@
 package com.ynk.software.fonkywatch.ui.ringing
 
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -28,10 +30,12 @@ import kotlinx.coroutines.launch
 class RingingActivity : AppCompatActivity() {
 
     private val viewModel: RingingViewModel by viewModels { RingingViewModel.Factory }
+    private val volumeKeys = VolumeKeys()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         showOverLockScreen()
+        volumeControlStream = AudioManager.STREAM_ALARM
         // Follows the phone until the style is known.
         enableEdgeToEdge()
         lifecycleScope.launch {
@@ -48,12 +52,34 @@ class RingingActivity : AppCompatActivity() {
                     now = rememberCurrentTime(LocalTime::now),
                     is24Hour = uiState.settings.alarmsTimeFormat
                         .is24Hour(isPhone24Hour = isPhone24Hour(this)),
-                    onSnooze = { sendBroadcast(RingActionReceiver.snoozeIntent(this)) },
-                    onStop = { sendBroadcast(RingActionReceiver.stopIntent(this)) },
+                    canSnooze = uiState.canSnooze,
+                    onSnooze = ::snooze,
+                    onStop = ::stop,
                 )
             }
         }
     }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode !in VOLUME_KEY_CODES) return super.dispatchKeyEvent(event)
+        val result = volumeKeys.onKey(
+            keyCode = event.keyCode,
+            isDown = event.action == KeyEvent.ACTION_DOWN,
+            repeatCount = event.repeatCount,
+            action = viewModel.uiState.value.volumeKeyAction,
+        )
+        when (result) {
+            VolumeKeyResult.PHONE -> return super.dispatchKeyEvent(event)
+            VolumeKeyResult.SNOOZE -> snooze()
+            VolumeKeyResult.STOP -> stop()
+            VolumeKeyResult.IGNORE -> Unit
+        }
+        return true
+    }
+
+    private fun snooze() = sendBroadcast(RingActionReceiver.snoozeIntent(this))
+
+    private fun stop() = sendBroadcast(RingActionReceiver.stopIntent(this))
 
     override fun onStart() {
         super.onStart()
@@ -80,6 +106,9 @@ class RingingActivity : AppCompatActivity() {
     }
 
     companion object {
+        private val VOLUME_KEY_CODES =
+            setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN)
+
         /**
          * Whether this screen is started. When Back uncovers another activity, Android starts that
          * one before it stops this one, so there it is still true. Only for the main thread.

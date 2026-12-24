@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.Alarm
 import com.ynk.software.fonkywatch.data.AlarmSound
+import com.ynk.software.fonkywatch.data.RingingAlarm
 import com.ynk.software.fonkywatch.data.SnoozedAlarm
 import com.ynk.software.fonkywatch.data.Vibration
 import com.ynk.software.fonkywatch.ui.alarms.alarmTimeText
@@ -38,22 +39,22 @@ class RingingNotifier(context: Context) {
      * The notification of [RingingService], which makes the sound. With no [alarms] it only says
      * that there is an alarm, for when they are not known yet.
      */
-    fun ringing(alarms: List<Alarm>, is24Hour: Boolean): Notification {
+    fun ringing(alarms: List<RingingAlarm>, is24Hour: Boolean): Notification {
         createChannel(CHANNEL_RINGING, R.string.ringing_alarm_channel, IMPORTANCE_HIGH)
         return ringingBuilder(CHANNEL_RINGING, alarms, is24Hour).build()
     }
 
-    fun updateRinging(alarms: List<Alarm>, is24Hour: Boolean) =
+    fun updateRinging(alarms: List<RingingAlarm>, is24Hour: Boolean) =
         notify(null, RINGING_ID, ringing(alarms, is24Hour))
 
     /**
      * For when Android does not let [RingingService] start. The phone itself plays its alarm sound
      * and vibrates until the user answers, if any of the [alarms] sounds or vibrates. With none,
-     * because they are not known, it does both.
+     * because they are not known, it does both. Showing it again for fewer alarms does not cut it.
      */
-    fun showWithoutService(alarms: List<Alarm>, is24Hour: Boolean) {
-        val sounds = alarms.isEmpty() || alarms.any { it.sound != AlarmSound.Silent }
-        val vibrates = alarms.isEmpty() || alarms.any { it.vibration != Vibration.NONE }
+    fun showWithoutService(alarms: List<RingingAlarm>, is24Hour: Boolean) {
+        val sounds = alarms.isEmpty() || alarms.any { it.alarm.sound != AlarmSound.Silent }
+        val vibrates = alarms.isEmpty() || alarms.any { it.alarm.vibration != Vibration.NONE }
         // A channel cannot change after it is created, so each combination has its own.
         val (channel, name) = when {
             sounds && vibrates -> CHANNEL_BACKUP to R.string.ringing_alarm_backup_channel
@@ -87,7 +88,7 @@ class RingingNotifier(context: Context) {
 
     private fun ringingBuilder(
         channel: String,
-        alarms: List<Alarm>,
+        alarms: List<RingingAlarm>,
         is24Hour: Boolean,
     ): NotificationCompat.Builder {
         val texts = texts()
@@ -99,7 +100,7 @@ class RingingNotifier(context: Context) {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val lines = alarms.map { it.text(texts, is24Hour) }
+        val lines = alarms.map { it.alarm.text(texts, is24Hour) }
         return NotificationCompat.Builder(appContext, channel)
             .setSmallIcon(R.drawable.ic_alarm)
             .setContentTitle(
@@ -117,11 +118,15 @@ class RingingNotifier(context: Context) {
             .setFullScreenIntent(screen, true)
             // From Android 14 the user can swipe it away, also if it is ongoing.
             .setDeleteIntent(broadcast(RingActionReceiver.dismissedIntent(appContext)))
-            .addAction(
-                R.drawable.ic_alarm,
-                texts.getString(R.string.action_snooze),
-                broadcast(RingActionReceiver.snoozeIntent(appContext)),
-            )
+            .apply {
+                if (alarms.isEmpty() || alarms.any { it.canSnooze }) {
+                    addAction(
+                        R.drawable.ic_alarm,
+                        texts.getString(R.string.action_snooze),
+                        broadcast(RingActionReceiver.snoozeIntent(appContext)),
+                    )
+                }
+            }
             .addAction(
                 R.drawable.ic_alarm,
                 texts.getString(R.string.action_stop),
