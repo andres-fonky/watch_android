@@ -147,6 +147,8 @@
     <string name="settings_full_screen_permission">Permiso de pantalla completa</string>
     <string name="settings_permission_allowed">Permitido</string>
     <string name="settings_permission_not_allowed">No permitido</string>
+    <string name="settings_stopwatch_keep_screen_on">Mantener la pantalla encendida mientras cuenta</string>
+    <string name="settings_stopwatch_hundredths">Mostrar las centésimas</string>
     <string name="upcoming_alarm_channel">Próximas alarmas</string>
     <string name="upcoming_alarm_title">Próxima alarma</string>
     <string name="upcoming_alarm_text">%1$s · %2$s</string>

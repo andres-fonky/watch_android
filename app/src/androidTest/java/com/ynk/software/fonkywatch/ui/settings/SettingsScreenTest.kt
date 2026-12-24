@@ -3,13 +3,19 @@ package com.ynk.software.fonkywatch.ui.settings
 import androidx.activity.compose.setContent
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.isOff
+import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -202,6 +208,42 @@ class SettingsScreenTest {
         row(fullScreen).assertTextEquals(text(fullScreen), notAllowed)
     }
 
+    @Test
+    fun stopwatchSection_isBelowTheAlarmSettings() {
+        showScreen(AppSettings())
+
+        val tops = listOf(
+            hasText(text(R.string.settings_full_screen_permission)) and hasClickAction(),
+            hasText(text(R.string.stopwatch_title)) and isHeading(),
+            hasText(text(R.string.settings_stopwatch_keep_screen_on)) and hasClickAction(),
+            hasText(text(R.string.settings_stopwatch_hundredths)) and hasClickAction(),
+        ).map { composeRule.onNode(it).fetchSemanticsNode().positionInRoot.y }
+        assertEquals(tops.sorted().distinct(), tops)
+    }
+
+    @Test
+    fun stopwatchSwitches_changeAndAreStored() {
+        val keepScreenOn = R.string.settings_stopwatch_keep_screen_on
+        val hundredths = R.string.settings_stopwatch_hundredths
+
+        row(keepScreenOn).assertIsOff().performClick()
+        waitForRow(keepScreenOn, isOn())
+        assertEquals(AppSettings(keepScreenOnWithStopwatch = true), storedSettings())
+
+        row(hundredths).assertIsOn().performClick()
+        waitForRow(hundredths, isOff())
+        assertEquals(
+            AppSettings(keepScreenOnWithStopwatch = true, showStopwatchHundredths = false),
+            storedSettings(),
+        )
+
+        row(keepScreenOn).performClick()
+        waitForRow(keepScreenOn, isOff())
+        row(hundredths).performClick()
+        waitForRow(hundredths, isOn())
+        assertEquals(AppSettings(), storedSettings())
+    }
+
     /** Only the stateless screen, instead of the app. */
     private fun showScreen(
         settings: AppSettings,
@@ -219,6 +261,8 @@ class SettingsScreenTest {
                     canUseFullScreen = canUseFullScreen,
                     onListClick = {},
                     onAlarmVolumeChange = {},
+                    onKeepScreenOnChange = {},
+                    onShowHundredthsChange = {},
                     onOpenNotificationSettings = {},
                     onPermissionClick = onPermissionClick,
                     onBack = {},
@@ -248,6 +292,15 @@ class SettingsScreenTest {
 
     private fun row(@StringRes name: Int) =
         composeRule.onNode(hasText(text(name)) and hasClickAction()).performScrollTo()
+
+    /** A change is stored in the background, and the row shows it afterwards. */
+    private fun waitForRow(@StringRes name: Int, matcher: SemanticsMatcher) =
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(hasText(text(name)) and matcher)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+    private fun storedSettings() = runBlocking { repository.getSettingsStream().first() }
 
     private fun option(name: String) = composeRule.onNode(isSelectable() and hasText(name))
 

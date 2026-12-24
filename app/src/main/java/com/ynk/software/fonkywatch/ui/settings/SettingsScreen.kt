@@ -5,16 +5,19 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -102,6 +106,8 @@ fun SettingsScreen(
         // Quick taps must not replace the list that is already open.
         onListClick = { list -> if (openList == null) openList = list },
         onAlarmVolumeChange = viewModel::setAlarmVolume,
+        onKeepScreenOnChange = { viewModel.updateSettings { copy(keepScreenOnWithStopwatch = it) } },
+        onShowHundredthsChange = { viewModel.updateSettings { copy(showStopwatchHundredths = it) } },
         onBack = onBack,
         modifier = modifier,
     )
@@ -284,6 +290,8 @@ fun SettingsScreen(
     canUseFullScreen: Boolean,
     onListClick: (SettingList) -> Unit,
     onAlarmVolumeChange: (Int) -> Unit,
+    onKeepScreenOnChange: (Boolean) -> Unit,
+    onShowHundredthsChange: (Boolean) -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onPermissionClick: (AlarmProblem) -> Unit,
     onBack: () -> Unit,
@@ -399,6 +407,18 @@ fun SettingsScreen(
                 isAllowed = canUseFullScreen,
                 onClick = { onPermissionClick(AlarmProblem.FULL_SCREEN) },
             )
+
+            SectionTitle(stringResource(R.string.stopwatch_title))
+            SwitchRow(
+                title = stringResource(R.string.settings_stopwatch_keep_screen_on),
+                isOn = settings.keepScreenOnWithStopwatch,
+                onChange = onKeepScreenOnChange,
+            )
+            SwitchRow(
+                title = stringResource(R.string.settings_stopwatch_hundredths),
+                isOn = settings.showStopwatchHundredths,
+                onChange = onShowHundredthsChange,
+            )
         }
     }
 }
@@ -493,6 +513,32 @@ private fun SettingRow(
     }
 }
 
+/** A setting that is on or off. A tap anywhere on the row changes it. */
+@Composable
+private fun SwitchRow(
+    title: String,
+    isOn: Boolean,
+    onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = isOn, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Switch(checked = isOn, onCheckedChange = null)
+    }
+}
+
 @Composable
 private fun VolumeSetting(
     volume: AlarmVolume,
@@ -531,10 +577,10 @@ private fun SecondaryText(
     )
 }
 
-@Preview(name = "Spanish", locale = "es", heightDp = 1500)
-@Preview(name = "English", locale = "en", heightDp = 1500)
-@Preview(name = "Dark", locale = "es", heightDp = 1500, uiMode = UI_MODE_NIGHT_YES)
-@Preview(name = "Large text", locale = "es", widthDp = 320, heightDp = 2800, fontScale = 2f)
+@Preview(name = "Spanish", locale = "es", heightDp = 1700)
+@Preview(name = "English", locale = "en", heightDp = 1700)
+@Preview(name = "Dark", locale = "es", heightDp = 1700, uiMode = UI_MODE_NIGHT_YES)
+@Preview(name = "Large text", locale = "es", widthDp = 320, heightDp = 3200, fontScale = 2f)
 @Composable
 private fun SettingsPreview() {
     FonkyWatchTheme {
@@ -553,6 +599,8 @@ private fun SettingsPreview() {
             canUseFullScreen = true,
             onListClick = {},
             onAlarmVolumeChange = {},
+            onKeepScreenOnChange = {},
+            onShowHundredthsChange = {},
             onOpenNotificationSettings = {},
             onPermissionClick = {},
             onBack = {},

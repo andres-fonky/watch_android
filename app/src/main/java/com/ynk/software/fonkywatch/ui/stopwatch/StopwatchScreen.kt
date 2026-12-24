@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -43,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -61,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ynk.software.fonkywatch.R
+import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.Lap
 import com.ynk.software.fonkywatch.data.Stopwatch
 import com.ynk.software.fonkywatch.ui.components.MoreOptionsMenu
@@ -69,6 +72,7 @@ import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 
 @Composable
 fun StopwatchScreen(
+    settings: AppSettings,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: StopwatchViewModel = viewModel(factory = StopwatchViewModel.Factory),
@@ -76,6 +80,7 @@ fun StopwatchScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     StopwatchScreen(
         uiState = uiState,
+        settings = settings,
         getNow = viewModel.getNow,
         onStart = viewModel::start,
         onPause = viewModel::pause,
@@ -90,6 +95,7 @@ fun StopwatchScreen(
 @Composable
 fun StopwatchScreen(
     uiState: StopwatchUiState,
+    settings: AppSettings,
     getNow: () -> Long,
     onStart: () -> Unit,
     onPause: () -> Unit,
@@ -98,14 +104,17 @@ fun StopwatchScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val keepsScreenOn =
+        settings.keepScreenOnWithStopwatch && !uiState.isLoading && uiState.stopwatch.isRunning
     TitledScreen(
         title = stringResource(R.string.stopwatch_title),
-        modifier = modifier,
+        modifier = if (keepsScreenOn) modifier.keepScreenOn() else modifier,
         actions = { MoreOptionsMenu(onOpenSettings = onOpenSettings) },
     ) { innerPadding ->
         if (!uiState.isLoading) {
             StopwatchContent(
                 stopwatch = uiState.stopwatch,
+                showHundredths = settings.showStopwatchHundredths,
                 getNow = getNow,
                 onStart = onStart,
                 onPause = onPause,
@@ -120,6 +129,7 @@ fun StopwatchScreen(
 @Composable
 private fun StopwatchContent(
     stopwatch: Stopwatch,
+    showHundredths: Boolean,
     getNow: () -> Long,
     onStart: () -> Unit,
     onPause: () -> Unit,
@@ -148,20 +158,20 @@ private fun StopwatchContent(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        StopwatchTime(getElapsed)
+                        StopwatchTime(getElapsed, showHundredths)
                         StopwatchButtons(stopwatch, onStart, onPause, onLap, onReset)
                     }
                 }
-                LapList(laps, lapsState, Modifier.weight(1f).fillMaxHeight())
+                LapList(laps, lapsState, showHundredths, Modifier.weight(1f).fillMaxHeight())
             }
         } else {
             Column(
                 modifier = Modifier.widthIn(max = 600.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                StopwatchTime(getElapsed)
+                StopwatchTime(getElapsed, showHundredths)
                 StopwatchButtons(stopwatch, onStart, onPause, onLap, onReset)
-                LapList(laps, lapsState, Modifier.weight(1f))
+                LapList(laps, lapsState, showHundredths, Modifier.weight(1f))
             }
         }
     }
@@ -200,9 +210,18 @@ private fun rememberLapsState(lapCount: Int): LazyListState {
 }
 
 @Composable
-private fun StopwatchTime(getElapsed: () -> Long, modifier: Modifier = Modifier) {
+private fun StopwatchTime(
+    getElapsed: () -> Long,
+    showHundredths: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val locale = LocalConfiguration.current.locales[0]
+    // Composed again only when the text changes: once a second without hundredths.
+    val text by remember(getElapsed, locale, showHundredths) {
+        derivedStateOf { stopwatchTimeText(getElapsed(), locale, showHundredths) }
+    }
     Text(
-        text = stopwatchTimeText(getElapsed(), LocalConfiguration.current.locales[0]),
+        text = text,
         modifier = modifier.fillMaxWidth(),
         // As large as fits in one line, also with hours and large text.
         autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 112.sp),
@@ -291,7 +310,12 @@ private fun StopwatchButton(
 
 /** Nothing if there are no [laps]. */
 @Composable
-private fun LapList(laps: List<Lap>, state: LazyListState, modifier: Modifier = Modifier) {
+private fun LapList(
+    laps: List<Lap>,
+    state: LazyListState,
+    showHundredths: Boolean,
+    modifier: Modifier = Modifier,
+) {
     BoxWithConstraints(modifier) {
         if (laps.isEmpty()) return@BoxWithConstraints
         val locale = LocalConfiguration.current.locales[0]
@@ -310,7 +334,7 @@ private fun LapList(laps: List<Lap>, state: LazyListState, modifier: Modifier = 
         val rowStyle = fittingStyle(
             MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = TABULAR_DIGITS),
             laps.first().number.toString() to numberWidth,
-            stopwatchTimeText(laps.first().total, locale) to columnWidth,
+            stopwatchTimeText(laps.first().total, locale, showHundredths) to columnWidth,
         )
         Column {
             LapRow(
@@ -323,8 +347,8 @@ private fun LapList(laps: List<Lap>, state: LazyListState, modifier: Modifier = 
             HorizontalDivider()
             LazyColumn(state = state, contentPadding = PaddingValues(bottom = 16.dp)) {
                 items(laps, key = Lap::number) { lap ->
-                    val time = stopwatchTimeText(lap.time, locale)
-                    val total = stopwatchTimeText(lap.total, locale)
+                    val time = stopwatchTimeText(lap.time, locale, showHundredths)
+                    val total = stopwatchTimeText(lap.total, locale, showHundredths)
                     val description =
                         stringResource(R.string.stopwatch_lap_description, lap.number, time, total)
                     LapRow(
@@ -405,10 +429,11 @@ private val previewPausedWithHours = Stopwatch(
 )
 
 @Composable
-private fun StopwatchPreview(stopwatch: Stopwatch) {
+private fun StopwatchPreview(stopwatch: Stopwatch, settings: AppSettings = AppSettings()) {
     FonkyWatchTheme {
         StopwatchScreen(
             uiState = StopwatchUiState(stopwatch, isLoading = false),
+            settings = settings,
             getNow = { 75_430 },
             onStart = {},
             onPause = {},
@@ -443,4 +468,11 @@ private fun StopwatchRunningPreview() {
 @Composable
 private fun StopwatchPausedPreview() {
     StopwatchPreview(previewPausedWithHours)
+}
+
+@Preview(name = "Spanish", locale = "es")
+@Preview(name = "Large text", locale = "es", widthDp = 320, heightDp = 568, fontScale = 2f)
+@Composable
+private fun StopwatchWithoutHundredthsPreview() {
+    StopwatchPreview(previewRunning, AppSettings(showStopwatchHundredths = false))
 }

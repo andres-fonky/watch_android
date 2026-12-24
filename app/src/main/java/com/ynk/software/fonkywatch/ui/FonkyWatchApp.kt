@@ -84,7 +84,8 @@ private fun MenuScreens(
     ) {
         when (currentDestination) {
             AppDestination.ALARMS -> AlarmsScreen(settings = settings, onOpenSettings = onOpenSettings)
-            AppDestination.STOPWATCH -> StopwatchScreen(onOpenSettings = onOpenSettings)
+            AppDestination.STOPWATCH ->
+                StopwatchScreen(settings = settings, onOpenSettings = onOpenSettings)
             AppDestination.TIMER -> TimerScreen(onOpenSettings = onOpenSettings)
             AppDestination.CLOCK -> ClockScreen(onOpenSettings = onOpenSettings)
         }

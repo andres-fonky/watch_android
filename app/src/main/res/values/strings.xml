@@ -150,6 +150,8 @@
     <string name="settings_full_screen_permission">Full screen permission</string>
     <string name="settings_permission_allowed">Allowed</string>
     <string name="settings_permission_not_allowed">Not allowed</string>
+    <string name="settings_stopwatch_keep_screen_on">Keep the screen on while it runs</string>
+    <string name="settings_stopwatch_hundredths">Show hundredths</string>
     <string name="upcoming_alarm_channel">Upcoming alarms</string>
     <string name="upcoming_alarm_title">Upcoming alarm</string>
     <!-- The time of the alarm and its label. -->

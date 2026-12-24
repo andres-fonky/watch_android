@@ -70,6 +70,10 @@ class DataStoreSettingsRepository(
             volumeRise = entryNamed(this[VOLUME_RISE], initial.volumeRise),
             volumeButtons = entryNamed(this[VOLUME_BUTTONS], initial.volumeButtons),
             faceDown = entryNamed(this[FACE_DOWN], initial.faceDown),
+            keepScreenOnWithStopwatch =
+                this[KEEP_SCREEN_ON_WITH_STOPWATCH] ?: initial.keepScreenOnWithStopwatch,
+            showStopwatchHundredths =
+                this[SHOW_STOPWATCH_HUNDREDTHS] ?: initial.showStopwatchHundredths,
             hasAskedNotifications = this[HAS_ASKED_NOTIFICATIONS] ?: initial.hasAskedNotifications,
         )
     }
@@ -88,6 +92,8 @@ class DataStoreSettingsRepository(
         this[VOLUME_RISE] = settings.volumeRise.name
         this[VOLUME_BUTTONS] = settings.volumeButtons.name
         this[FACE_DOWN] = settings.faceDown.name
+        this[KEEP_SCREEN_ON_WITH_STOPWATCH] = settings.keepScreenOnWithStopwatch
+        this[SHOW_STOPWATCH_HUNDREDTHS] = settings.showStopwatchHundredths
         this[HAS_ASKED_NOTIFICATIONS] = settings.hasAskedNotifications
 
         remove(NEW_ALARM_SOUND_URI)
@@ -134,6 +140,8 @@ class DataStoreSettingsRepository(
         val VOLUME_RISE = stringPreferencesKey("volume_rise")
         val VOLUME_BUTTONS = stringPreferencesKey("volume_buttons")
         val FACE_DOWN = stringPreferencesKey("face_down")
+        val KEEP_SCREEN_ON_WITH_STOPWATCH = booleanPreferencesKey("keep_screen_on_with_stopwatch")
+        val SHOW_STOPWATCH_HUNDREDTHS = booleanPreferencesKey("show_stopwatch_hundredths")
         val HAS_ASKED_NOTIFICATIONS = booleanPreferencesKey("has_asked_notifications")
 
         const val SOUND_PHONE = "phone"

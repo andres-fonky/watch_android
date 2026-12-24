@@ -17,6 +17,10 @@ import java.time.Duration
  * @property volumeRise how long an alarm takes to reach its full volume.
  * @property volumeButtons what the volume buttons do while an alarm rings.
  * @property faceDown what turning the phone face down does while an alarm rings.
+ * @property keepScreenOnWithStopwatch whether the screen stays on while the stopwatch runs and is in
+ * sight.
+ * @property showStopwatchHundredths whether the stopwatch and its laps show hundredths. It always
+ * measures them.
  * @property hasAskedNotifications whether the app has already asked for the notification permission.
  * It is not a choice: the app asks by itself only once.
  */
@@ -35,6 +39,8 @@ data class AppSettings(
     val volumeRise: VolumeRise = VolumeRise.NONE,
     val volumeButtons: VolumeButtonAction = VolumeButtonAction.CHANGE_VOLUME,
     val faceDown: FaceDownAction = FaceDownAction.NOTHING,
+    val keepScreenOnWithStopwatch: Boolean = false,
+    val showStopwatchHundredths: Boolean = true,
     val hasAskedNotifications: Boolean = false,
 )
 

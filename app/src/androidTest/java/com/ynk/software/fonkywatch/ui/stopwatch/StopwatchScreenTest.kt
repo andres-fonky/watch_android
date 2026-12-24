@@ -1,10 +1,12 @@
 package com.ynk.software.fonkywatch.ui.stopwatch
 
+import android.view.View
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ynk.software.fonkywatch.R
+import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.Stopwatch
 import com.ynk.software.fonkywatch.ui.alarms.SmallPhoneWithLargeText
 import com.ynk.software.fonkywatch.ui.alarms.assertIsWhollyVisible
@@ -44,6 +47,7 @@ class StopwatchScreenTest {
 
     private var now = 0L
     private var stopwatch by mutableStateOf(Stopwatch())
+    private var settings by mutableStateOf(AppSettings())
     private val actions = mutableListOf<String>()
 
     @Test
@@ -175,6 +179,69 @@ class StopwatchScreenTest {
         lap(2, time = 35_999_000, total = 36_000_000).assertIsDisplayed()
     }
 
+    @Test
+    fun screen_isKeptOn_onlyWithTheSettingWhileTheStopwatchRunsInSight() {
+        var isInSight by mutableStateOf(true)
+        lateinit var view: View
+        composeRule.setContent {
+            view = LocalView.current
+            if (isInSight) Screen()
+        }
+        fun assertKeepsScreenOn(expected: Boolean) {
+            composeRule.waitForIdle()
+            assertEquals(expected, view.keepScreenOn)
+        }
+        val settingOn = AppSettings(keepScreenOnWithStopwatch = true)
+        val running = Stopwatch(runningSince = 0)
+
+        stopwatch = running
+        assertKeepsScreenOn(false)
+        settings = settingOn
+        assertKeepsScreenOn(true)
+        stopwatch = running.paused(1_000)
+        assertKeepsScreenOn(false)
+        stopwatch = running
+        assertKeepsScreenOn(true)
+        settings = AppSettings()
+        assertKeepsScreenOn(false)
+        settings = settingOn
+        assertKeepsScreenOn(true)
+        isInSight = false
+        assertKeepsScreenOn(false)
+    }
+
+    @Test
+    fun hundredths_areHiddenInTheTimeAndTheLaps_andComeBack() {
+        stopwatch = Stopwatch(accumulated = 9_870, lapTotals = listOf(2_340, 5_990))
+        composeRule.setContent { Screen() }
+
+        listOf(true, false, true).forEach { isShown ->
+            settings = AppSettings(showStopwatchHundredths = isShown)
+
+            composeRule.onNodeWithText(time(9_870, isShown)).assertIsDisplayed()
+            lap(2, time = 3_650, total = 5_990, showHundredths = isShown).assertIsDisplayed()
+            lap(1, time = 2_340, total = 2_340, showHundredths = isShown).assertIsDisplayed()
+            composeRule.onNodeWithText(time(9_870, !isShown)).assertDoesNotExist()
+            lap(1, time = 2_340, total = 2_340, showHundredths = !isShown).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun changingTheSettingsWhileRunning_doesNotTouchTheStopwatch() {
+        val running = Stopwatch(accumulated = 500, runningSince = 0, lapTotals = listOf(1_230))
+        stopwatch = running
+        now = 2_000
+        composeRule.setContent { Screen() }
+
+        settings = AppSettings(keepScreenOnWithStopwatch = true, showStopwatchHundredths = false)
+        composeRule.onNodeWithText(time(2_500, showHundredths = false)).assertIsDisplayed()
+        settings = AppSettings()
+        composeRule.onNodeWithText(time(2_500)).assertIsDisplayed()
+
+        assertEquals(emptyList<String>(), actions)
+        assertEquals(running, stopwatch)
+    }
+
     /** Each action is written down and also changes the [stopwatch]. */
     @Composable
     private fun Screen(isLoading: Boolean = false) {
@@ -185,6 +252,7 @@ class StopwatchScreenTest {
         FonkyWatchTheme {
             StopwatchScreen(
                 uiState = StopwatchUiState(stopwatch, isLoading),
+                settings = settings,
                 getNow = { now },
                 onStart = { act("start") { started(now) } },
                 onPause = { act("pause") { paused(now) } },
@@ -199,17 +267,18 @@ class StopwatchScreenTest {
     private fun button(@StringRes name: Int) =
         composeRule.onNode(hasText(text(name)) and hasClickAction())
 
-    private fun lap(number: Int, time: Long, total: Long) = composeRule.onNodeWithContentDescription(
-        resources.getString(
-            R.string.stopwatch_lap_description,
-            number,
-            time(time),
-            time(total),
-        ),
-    )
+    private fun lap(number: Int, time: Long, total: Long, showHundredths: Boolean = true) =
+        composeRule.onNodeWithContentDescription(
+            resources.getString(
+                R.string.stopwatch_lap_description,
+                number,
+                time(time, showHundredths),
+                time(total, showHundredths),
+            ),
+        )
 
-    private fun time(millis: Long) =
-        stopwatchTimeText(millis, resources.configuration.locales[0])
+    private fun time(millis: Long, showHundredths: Boolean = true) =
+        stopwatchTimeText(millis, resources.configuration.locales[0], showHundredths)
 
     private fun text(@StringRes id: Int): String = resources.getString(id)
 }
