@@ -402,6 +402,103 @@ class AlarmsViewModelTest {
     }
 
     @Test
+    fun alarmCounts_includeTheAlarmsThatTheFiltersHide_andNotTheUnusedLabels() = runTest {
+        repository.setFilterableAlarms()
+        repository.labels.value = listOf("Work", "Sport", "Unused")
+        val viewModel = collectedViewModel()
+        val expected = mapOf("Work" to 2, "Sport" to 1)
+        assertEquals(expected, viewModel.uiState.value.alarmCounts)
+
+        viewModel.toggleDay(DayOfWeek.SATURDAY)
+        assertEquals(listOf(3L), viewModel.shownIds())
+        assertEquals(expected, viewModel.uiState.value.alarmCounts)
+
+        viewModel.toggleLabel("Sport")
+        assertEquals(emptyList<Long>(), viewModel.shownIds())
+        assertEquals(expected, viewModel.uiState.value.alarmCounts)
+    }
+
+    @Test
+    fun renameLabel_ofTheSelectedFilter_keepsItSelectedWithItsNewName() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Work")
+
+        viewModel.renameLabel("Work", "  Night   shift ")
+
+        val state = viewModel.uiState.value
+        assertEquals(listOf("Night shift", "Sport"), state.labels)
+        assertEquals("Night shift", state.selectedLabel)
+        assertEquals(DayOfWeek.MONDAY, state.selectedDay)
+        assertEquals(listOf(1L), viewModel.shownIds())
+        assertEquals("Night shift", state.alarms.single().label)
+        assertEquals(mapOf("Night shift" to 2, "Sport" to 1), state.alarmCounts)
+    }
+
+    @Test
+    fun rejectedRename_changesNothing() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleLabel("Work")
+        val before = viewModel.uiState.value
+
+        viewModel.renameLabel("Work", "sPORT")
+        viewModel.renameLabel("Work", "   ")
+
+        assertEquals(before, viewModel.uiState.value)
+        assertEquals("Work", viewModel.uiState.value.selectedLabel)
+    }
+
+    @Test
+    fun renameLabel_ofAnotherLabel_keepsTheFilter() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleLabel("Work")
+
+        viewModel.renameLabel("Sport", "Gym")
+
+        assertEquals(listOf("Work", "Gym"), viewModel.uiState.value.labels)
+        assertEquals("Work", viewModel.uiState.value.selectedLabel)
+        assertEquals(listOf(1L, 3L), viewModel.shownIds())
+    }
+
+    @Test
+    fun deleteLabel_ofTheSelectedFilter_clearsOnlyIt_alsoIfTheNameIsCreatedAgain() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Work")
+
+        viewModel.deleteLabel("Work")
+
+        assertEquals(listOf("Sport"), viewModel.uiState.value.labels)
+        assertNull(viewModel.uiState.value.selectedLabel)
+        assertEquals(DayOfWeek.MONDAY, viewModel.uiState.value.selectedDay)
+        assertEquals(listOf(1L, 2L), viewModel.shownIds())
+        assertEquals(listOf(null, "Sport"), viewModel.uiState.value.alarms.map { it.label })
+        assertEquals(mapOf("Sport" to 1), viewModel.uiState.value.alarmCounts)
+
+        viewModel.addLabel("Work")
+
+        assertEquals(listOf("Sport", "Work"), viewModel.uiState.value.labels)
+        assertNull(viewModel.uiState.value.selectedLabel)
+        assertEquals(listOf(1L, 2L), viewModel.shownIds())
+    }
+
+    @Test
+    fun deleteLabel_ofAnotherLabel_keepsTheFilter() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleLabel("Work")
+
+        viewModel.deleteLabel("Sport")
+
+        assertEquals("Work", viewModel.uiState.value.selectedLabel)
+        assertEquals(listOf(1L, 3L), viewModel.shownIds())
+    }
+
+    @Test
     fun phoneSounds_areLoadedInOrderWithoutRepeatedUris() = runTest {
         val bells = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells")
         val birds = AlarmSound.Custom(uri = "content://sounds/2", name = "Birds")
@@ -507,9 +604,26 @@ private class FakeAlarmRepository : AlarmRepository {
 
     override suspend fun deleteAlarm(id: Long): Unit = notUsed()
 
-    override suspend fun renameLabel(name: String, newName: String): Boolean = notUsed()
+    override suspend fun renameLabel(name: String, newName: String): Boolean {
+        val renamed = cleanLabel(newName) ?: return false
+        val current = labels.value.findLabel(name) ?: return false
+        if ((labels.value - current).findLabel(renamed) != null) return false
+        labels.update { labels -> labels.map { if (it == current) renamed else it } }
+        replaceInAlarms(current, renamed)
+        return true
+    }
 
-    override suspend fun deleteLabel(name: String): Unit = notUsed()
+    override suspend fun deleteLabel(name: String) {
+        val current = labels.value.findLabel(name) ?: return
+        labels.update { it - current }
+        replaceInAlarms(current, null)
+    }
+
+    private fun replaceInAlarms(label: String, newLabel: String?) {
+        alarms.update { alarms ->
+            alarms?.map { if (it.label == label) it.copy(label = newLabel) else it }
+        }
+    }
 
     private fun notUsed(): Nothing =
         throw UnsupportedOperationException("AlarmsViewModel does not use this yet")

@@ -359,7 +359,15 @@ class RoomAlarmRepositoryTest {
             val noon = repository.addAlarm(NewAlarm(LocalTime.NOON))
             repository.addLabel("Unused")
             repository.setEnabled(noon.id, enabled = false)
-            listOf(gym, noon.copy(isEnabled = false))
+            val evening = gymAlarm.copy(time = LocalTime.of(20, 0), label = "Work")
+            val work = repository.addAlarm(evening)
+            repository.renameLabel("Gym", "Pool")
+            repository.deleteLabel("Work")
+            listOf(
+                gym.copy(label = "Pool"),
+                noon.copy(isEnabled = false),
+                work.copy(label = null),
+            )
         } finally {
             firstRun.close()
         }
@@ -368,7 +376,7 @@ class RoomAlarmRepositoryTest {
         try {
             val repository = RoomAlarmRepository(secondRun)
             assertEquals(expected, repository.getAlarmsStream().first())
-            assertEquals(listOf("Gym", "Unused"), repository.getLabelsStream().first())
+            assertEquals(listOf("Pool", "Unused"), repository.getLabelsStream().first())
         } finally {
             secondRun.close()
         }
