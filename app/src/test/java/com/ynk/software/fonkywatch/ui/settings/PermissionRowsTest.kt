@@ -21,6 +21,7 @@ import com.ynk.software.fonkywatch.data.AlarmVolumeRepository
 import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.LanguageRepository
 import com.ynk.software.fonkywatch.data.SettingsRepository
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.After
@@ -49,6 +50,8 @@ class PermissionRowsTest {
     @After
     fun tearDown() {
         controller.close()
+        // Compose shares its frames with the next test, which would wait for one left pending here.
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS)
         FullScreenNotificationManager.isAllowed = false
     }
 

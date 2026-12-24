@@ -73,6 +73,8 @@ class RingingActivityTest {
         assertTrue(activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key)))
         assertEquals(1, stops())
         controller.close()
+        // Compose shares its frames with the next test, which would wait for one left pending here.
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS)
     }
 
     private fun stops(): Int = shadowOf(context).broadcastIntents
