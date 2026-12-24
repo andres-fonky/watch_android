@@ -1,7 +1,9 @@
 package com.ynk.software.fonkywatch.ui
 
+import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.AppStyle
-import com.ynk.software.fonkywatch.data.StyleRepository
+import com.ynk.software.fonkywatch.data.SettingsRepository
+import com.ynk.software.fonkywatch.data.StartScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -31,23 +33,23 @@ class AppViewModelTest {
     fun resetMainDispatcher() = Dispatchers.resetMain()
 
     @Test
-    fun style_isNullUntilItIsRead_andThenFollowsEveryChange() = runTest {
-        val styles = MutableSharedFlow<AppStyle>()
-        val viewModel = collectedViewModel(styles)
-        assertNull(viewModel.style.value)
+    fun settings_areNullUntilTheyAreRead_andThenFollowEveryChange() = runTest {
+        val settings = MutableSharedFlow<AppSettings>()
+        val viewModel = collectedViewModel(settings)
+        assertNull(viewModel.settings.value)
 
         AppStyle.entries.forEach { style ->
-            styles.emit(style)
-            assertEquals(style, viewModel.style.value)
+            settings.emit(AppSettings(style = style))
+            assertEquals(AppSettings(style = style), viewModel.settings.value)
         }
     }
 
     /** The stream ends after a reading error. */
     @Test
-    fun style_staysWhenTheStreamEnds() = runTest {
-        val viewModel = collectedViewModel(flowOf(AppStyle.PHONE))
+    fun settings_stayWhenTheStreamEnds() = runTest {
+        val viewModel = collectedViewModel(flowOf(AppSettings()))
 
-        assertEquals(AppStyle.PHONE, viewModel.style.value)
+        assertEquals(AppSettings(), viewModel.settings.value)
     }
 
     @Test
@@ -60,16 +62,21 @@ class AppViewModelTest {
         }
     }
 
-    private fun TestScope.collectedViewModel(styles: Flow<AppStyle>): AppViewModel {
-        val viewModel = AppViewModel(FakeStyleRepository(styles))
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.style.collect {} }
+    @Test
+    fun eachStartScreen_hasItsOwnDestination() {
+        assertEquals(AppDestination.entries, StartScreen.entries.map { it.destination })
+    }
+
+    private fun TestScope.collectedViewModel(settings: Flow<AppSettings>): AppViewModel {
+        val viewModel = AppViewModel(FakeSettingsRepository(settings))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.settings.collect {} }
         return viewModel
     }
 
-    private class FakeStyleRepository(private val styles: Flow<AppStyle>) : StyleRepository {
+    private class FakeSettingsRepository(private val settings: Flow<AppSettings>) : SettingsRepository {
 
-        override fun getStyleStream(): Flow<AppStyle> = styles
+        override fun getSettingsStream(): Flow<AppSettings> = settings
 
-        override suspend fun setStyle(style: AppStyle) = error("Not used")
+        override suspend fun updateSettings(change: AppSettings.() -> AppSettings) = error("Not used")
     }
 }

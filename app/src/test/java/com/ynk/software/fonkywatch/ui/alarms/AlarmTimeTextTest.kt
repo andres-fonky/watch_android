@@ -1,5 +1,6 @@
 package com.ynk.software.fonkywatch.ui.alarms
 
+import com.ynk.software.fonkywatch.data.TimeFormat
 import java.time.LocalTime
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -41,5 +42,14 @@ class AlarmTimeTextTest {
 
         // Java writes "p. m." with a non-breaking space.
         assertEquals("6:05 p. m.", text.replace('\u00A0', ' '))
+    }
+
+    @Test
+    fun onlyThePhoneFormat_dependsOnThePhone() {
+        listOf(true, false).forEach { isPhone24Hour ->
+            assertEquals(isPhone24Hour, TimeFormat.PHONE.is24Hour(isPhone24Hour))
+            assertEquals(false, TimeFormat.TWELVE_HOURS.is24Hour(isPhone24Hour))
+            assertEquals(true, TimeFormat.TWENTY_FOUR_HOURS.is24Hour(isPhone24Hour))
+        }
     }
 }

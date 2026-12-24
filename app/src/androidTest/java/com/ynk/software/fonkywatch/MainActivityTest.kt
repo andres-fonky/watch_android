@@ -14,7 +14,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ynk.software.fonkywatch.data.AppStyle
-import com.ynk.software.fonkywatch.data.DataStoreStyleRepository
+import com.ynk.software.fonkywatch.data.DataStoreSettingsRepository
 import com.ynk.software.fonkywatch.data.settingsDataStore
 import com.ynk.software.fonkywatch.ui.theme.DarkColorScheme
 import com.ynk.software.fonkywatch.ui.theme.LightColorScheme
@@ -87,7 +87,8 @@ class MainActivityTest {
     }
 
     private fun setStyle(style: AppStyle) = runBlocking {
-        DataStoreStyleRepository(composeRule.activity.settingsDataStore).setStyle(style)
+        DataStoreSettingsRepository(composeRule.activity.settingsDataStore)
+            .updateSettings { copy(style = style) }
     }
 
     /** Waits because the style is read in the background, and then checks what the user sees. */

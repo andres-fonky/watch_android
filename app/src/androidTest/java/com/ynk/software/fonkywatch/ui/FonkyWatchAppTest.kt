@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -14,11 +15,16 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ynk.software.fonkywatch.R
+import com.ynk.software.fonkywatch.data.AppSettings
+import com.ynk.software.fonkywatch.data.StartScreen
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import org.junit.Rule
 import org.junit.Test
@@ -79,22 +85,48 @@ class FonkyWatchAppTest {
     }
 
     @Test
-    fun moreOptions_isOnlyOnAlarms() {
-        setApp()
-        val moreOptions = composeRule.onNodeWithContentDescription(text(R.string.more_options))
-        moreOptions.assertIsDisplayed()
+    fun startScreen_isTheOneOfTheSettings() {
+        setApp(AppSettings(startScreen = StartScreen.CLOCK))
 
-        (titles - R.string.alarms_title).forEach { title ->
-            option(title).performClick()
-            assertCurrentScreen(title)
-            moreOptions.assertDoesNotExist()
-        }
-
-        option(R.string.alarms_title).performClick()
-        moreOptions.assertIsDisplayed()
+        assertCurrentScreen(R.string.clock_title)
     }
 
-    private fun setApp() = composeRule.setContent { FonkyWatchTheme { FonkyWatchApp() } }
+    @Test
+    fun menuOfEveryScreen_opensTheSettings_andBackReturnsToThatScreen() {
+        setApp()
+
+        titles.forEach { title ->
+            option(title).performClick()
+            moreOptions().performClick()
+            composeRule.onNodeWithText(text(R.string.settings_title)).performClick()
+            composeRule.onNodeWithText(text(R.string.settings_title)).assert(isHeading())
+            composeRule.onAllNodes(isMenuOption).assertCountEquals(0)
+
+            composeRule.onNodeWithContentDescription(text(R.string.action_back)).performClick()
+            assertCurrentScreen(title)
+        }
+    }
+
+    @Test
+    fun labelOptions_areOnlyInTheMenuOfAlarms() {
+        setApp()
+
+        titles.forEach { title ->
+            option(title).performClick()
+            moreOptions().performClick()
+            val count = if (title == R.string.alarms_title) 1 else 0
+            listOf(R.string.label_create, R.string.labels_edit).forEach { label ->
+                composeRule.onAllNodesWithText(text(label)).assertCountEquals(count)
+            }
+            Espresso.pressBack()
+        }
+    }
+
+    private fun moreOptions() =
+        composeRule.onNodeWithContentDescription(text(R.string.more_options))
+
+    private fun setApp(settings: AppSettings = AppSettings()) =
+        composeRule.setContent { FonkyWatchTheme { FonkyWatchApp(settings = settings) } }
 
     private fun assertCurrentScreen(@StringRes title: Int) {
         composeRule.onNode(isHeading()).assertTextEquals(text(title)).assertIsDisplayed()

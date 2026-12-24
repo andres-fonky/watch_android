@@ -5,6 +5,10 @@ import android.text.format.DateFormat
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -50,7 +54,9 @@ import com.ynk.software.fonkywatch.data.Alarm
 import com.ynk.software.fonkywatch.data.AlarmRepository
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmSoundRepository
+import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.InMemoryAlarmRepository
+import com.ynk.software.fonkywatch.data.TimeFormat
 import com.ynk.software.fonkywatch.data.Vibration
 import com.ynk.software.fonkywatch.ui.assertFillColor
 import com.ynk.software.fonkywatch.ui.theme.DarkColorScheme
@@ -167,7 +173,11 @@ class AlarmsScreenTest {
         )
         composeRule.setContent {
             FonkyWatchTheme {
-                AlarmsScreen(viewModel = viewModel, getCurrentTime = { LocalTime.NOON })
+                AlarmsScreen(
+                    onOpenSettings = {},
+                    viewModel = viewModel,
+                    getCurrentTime = { LocalTime.NOON },
+                )
             }
         }
         assertShownAlarms(workAlarm, sportAlarm)
@@ -841,6 +851,55 @@ class AlarmsScreenTest {
         clickInOneFrame(accept, accept)
     }
 
+    @Test
+    fun newAlarm_startsWithTheSoundAndVibrationOfTheSettings_andOthersKeepTheirs() {
+        val viewModel = viewModelWithAlarms(listOf(bellsAlarm))
+        val settings = AppSettings(
+            newAlarmSound = AlarmSound.Silent,
+            newAlarmVibration = Vibration.FAST,
+        )
+        composeRule.setContent { Screen(viewModel, settings) { LocalTime.NOON } }
+
+        addButton().performClick()
+        button(R.string.action_accept).performClick()
+
+        composeRule.runOnIdle {
+            val (bells, new) = viewModel.uiState.value.alarms
+            assertEquals(bellsAlarm, bells)
+            assertEquals(AlarmSound.Silent, new.sound)
+            assertEquals(Vibration.FAST, new.vibration)
+        }
+    }
+
+    @Test
+    fun timeFormatOfTheSettings_winsOverThePhone() {
+        val viewModel = viewModelWithAlarms(listOf(sportAlarm))
+        var settings by mutableStateOf(AppSettings(alarmsTimeFormat = TimeFormat.TWELVE_HOURS))
+        composeRule.setContent { Screen(viewModel, settings) { LocalTime.NOON } }
+        val locale = context.resources.configuration.locales[0]
+
+        listOf(false, true).forEach { is24Hour ->
+            composeRule.onNodeWithText(alarmTimeText(sportAlarm.time, is24Hour, locale))
+                .assertIsDisplayed()
+            settings = AppSettings(alarmsTimeFormat = TimeFormat.TWENTY_FOUR_HOURS)
+        }
+    }
+
+    @Test
+    fun days_startOnTheFirstDayOfTheWeek() {
+        val viewModel = viewModelWithAlarms(emptyList())
+        composeRule.setContent {
+            CompositionLocalProvider(LocalFirstDayOfWeek provides DayOfWeek.SUNDAY) {
+                Screen(viewModel) { LocalTime.NOON }
+            }
+        }
+
+        val positions = daysStartingOn(DayOfWeek.SUNDAY).map {
+            day(it.nameRes).getUnclippedBoundsInRoot().left
+        }
+        assertEquals(positions.sorted(), positions)
+    }
+
     private fun clickInOneFrame(vararg nodes: SemanticsNodeInteraction) {
         val clicks = nodes.map {
             requireNotNull(it.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
@@ -861,10 +920,16 @@ class AlarmsScreenTest {
         InMemoryAlarmRepository(alarms = alarms, labels = listOf("Work", "Sport"))
 
     @Composable
-    private fun Screen(viewModel: AlarmsViewModel, getCurrentTime: () -> LocalTime) {
+    private fun Screen(
+        viewModel: AlarmsViewModel,
+        settings: AppSettings = AppSettings(),
+        getCurrentTime: () -> LocalTime,
+    ) {
         FonkyWatchTheme {
             AlarmsScreen(
+                onOpenSettings = {},
                 viewModel = viewModel,
+                settings = settings,
                 getCurrentTime = getCurrentTime,
                 samplePlayer = FakeSoundSamplePlayer(),
             )
@@ -877,7 +942,7 @@ class AlarmsScreenTest {
         getCurrentTime: () -> LocalTime = { LocalTime.NOON },
     ): AlarmsViewModel {
         val viewModel = viewModelWithAlarms(alarms)
-        composeRule.setContent { Screen(viewModel, getCurrentTime) }
+        composeRule.setContent { Screen(viewModel, getCurrentTime = getCurrentTime) }
         return viewModel
     }
 
@@ -901,6 +966,7 @@ class AlarmsScreenTest {
                 onAddAlarm = onAddAlarm,
                 onCreateLabel = {},
                 onEditLabels = {},
+                onOpenSettings = {},
                 modifier = modifier,
             )
         }

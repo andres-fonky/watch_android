@@ -1,5 +1,7 @@
-package com.ynk.software.fonkywatch.ui.alarms
+package com.ynk.software.fonkywatch.ui.components
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -16,14 +18,21 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.ynk.software.fonkywatch.R
 
-/** The three dots button of the Alarms screen, with its menu. */
+data class MenuOption(
+    @param:StringRes val name: Int,
+    @param:DrawableRes val icon: Int,
+    val onClick: () -> Unit,
+)
+
+/** The three dots button of every screen, with the screen's own [options] and then Settings. */
 @Composable
-internal fun AlarmsMenu(
-    onCreateLabel: () -> Unit,
-    onEditLabels: () -> Unit,
+fun MoreOptionsMenu(
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    options: List<MenuOption> = emptyList(),
 ) {
     var isExpanded by rememberSaveable { mutableStateOf(false) }
+    val settings = MenuOption(R.string.settings_title, R.drawable.ic_settings, onOpenSettings)
 
     // The menu opens next to this box.
     Box(modifier = modifier) {
@@ -34,26 +43,18 @@ internal fun AlarmsMenu(
             )
         }
         DropdownMenu(expanded = isExpanded, onDismissRequest = { isExpanded = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.label_create)) },
-                onClick = {
-                    isExpanded = false
-                    onCreateLabel()
-                },
-                leadingIcon = {
-                    Icon(painter = painterResource(R.drawable.ic_label), contentDescription = null)
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.labels_edit)) },
-                onClick = {
-                    isExpanded = false
-                    onEditLabels()
-                },
-                leadingIcon = {
-                    Icon(painter = painterResource(R.drawable.ic_edit), contentDescription = null)
-                },
-            )
+            (options + settings).forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(option.name)) },
+                    onClick = {
+                        isExpanded = false
+                        option.onClick()
+                    },
+                    leadingIcon = {
+                        Icon(painter = painterResource(option.icon), contentDescription = null)
+                    },
+                )
+            }
         }
     }
 }

@@ -1,7 +1,6 @@
 package com.ynk.software.fonkywatch.ui.alarms
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
-import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,7 +38,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.Alarm
+import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.NewAlarm
+import com.ynk.software.fonkywatch.ui.components.MenuOption
+import com.ynk.software.fonkywatch.ui.components.MoreOptionsMenu
 import com.ynk.software.fonkywatch.ui.components.TitledScreen
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
@@ -49,13 +51,15 @@ import java.time.temporal.ChronoUnit
 /** @param getCurrentTime a function, not a `Clock`, which would keep the time zone it started with. */
 @Composable
 fun AlarmsScreen(
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    settings: AppSettings = AppSettings(),
     viewModel: AlarmsViewModel = viewModel(factory = AlarmsViewModel.Factory),
     getCurrentTime: () -> LocalTime = LocalTime::now,
     samplePlayer: SoundSamplePlayer = rememberSoundSamplePlayer(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val is24Hour = is24HourFormat()
+    val is24Hour = settings.alarmsTimeFormat.is24Hour(isPhone24Hour = isPhone24Hour())
     // Saved with its draft, so that rotation does not read the time or the alarm again.
     var openEditor by rememberSaveable(stateSaver = OpenEditorSaver) { mutableStateOf(null) }
     var isCreatingLabel by rememberSaveable { mutableStateOf(false) }
@@ -91,11 +95,17 @@ fun AlarmsScreen(
                 onAddAlarm = {
                     if (!isWindowOpen()) {
                         val now = getCurrentTime().truncatedTo(ChronoUnit.MINUTES)
-                        openEditor = OpenEditor(alarmId = null, initialDraft = NewAlarm(time = now))
+                        val draft = NewAlarm(
+                            time = now,
+                            sound = settings.newAlarmSound,
+                            vibration = settings.newAlarmVibration,
+                        )
+                        openEditor = OpenEditor(alarmId = null, initialDraft = draft)
                     }
                 },
                 onCreateLabel = { if (!isWindowOpen()) isCreatingLabel = true },
                 onEditLabels = { if (!isWindowOpen()) isShowingLabels = true },
+                onOpenSettings = { if (!isWindowOpen()) onOpenSettings() },
                 modifier = modifier,
             )
         }
@@ -186,12 +196,21 @@ fun AlarmsScreen(
     onAddAlarm: () -> Unit,
     onCreateLabel: () -> Unit,
     onEditLabels: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     TitledScreen(
         title = stringResource(R.string.alarms_title),
         modifier = modifier,
-        actions = { AlarmsMenu(onCreateLabel = onCreateLabel, onEditLabels = onEditLabels) },
+        actions = {
+            MoreOptionsMenu(
+                onOpenSettings = onOpenSettings,
+                options = listOf(
+                    MenuOption(R.string.label_create, R.drawable.ic_label, onCreateLabel),
+                    MenuOption(R.string.labels_edit, R.drawable.ic_edit, onEditLabels),
+                ),
+            )
+        },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAddAlarm,
@@ -291,11 +310,11 @@ internal fun Message(text: String, modifier: Modifier = Modifier) {
 
 /** Reads the phone's setting again on every return to the app, because nothing announces a change. */
 @Composable
-private fun is24HourFormat(): Boolean {
+private fun isPhone24Hour(): Boolean {
     val context = LocalContext.current
-    var is24Hour by remember(context) { mutableStateOf(DateFormat.is24HourFormat(context)) }
+    var is24Hour by remember(context) { mutableStateOf(isPhone24Hour(context)) }
     LifecycleResumeEffect(context) {
-        is24Hour = DateFormat.is24HourFormat(context)
+        is24Hour = isPhone24Hour(context)
         onPauseOrDispose {}
     }
     return is24Hour
@@ -351,6 +370,7 @@ private fun AlarmsScreenPreview(uiState: AlarmsUiState, is24Hour: Boolean = true
             onAddAlarm = {},
             onCreateLabel = {},
             onEditLabels = {},
+            onOpenSettings = {},
         )
     }
 }
