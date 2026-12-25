@@ -2,4 +2,6 @@
 <resources>
     <!-- The background of the light Compose theme, shown while the app opens. -->
     <color name="window_background">#FFF8FAEE</color>
+    <!-- The background of the launcher icon, in both modes. -->
+    <color name="ic_launcher_background">#FF2C5000</color>
 </resources>
