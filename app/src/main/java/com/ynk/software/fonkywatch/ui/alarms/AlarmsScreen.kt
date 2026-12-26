@@ -131,6 +131,7 @@ fun AlarmsScreen(
                 modifier = modifier,
                 problem = permissions.problem,
                 onProblemClick = { if (!isWindowOpen()) permissions.onProblemClick() },
+                onLabelLongClick = { label -> if (!isWindowOpen()) editedLabel = label },
                 snackbarHostState = snackbarHostState,
             )
         }
@@ -230,6 +231,7 @@ fun AlarmsScreen(
     modifier: Modifier = Modifier,
     problem: AlarmProblem? = null,
     onProblemClick: () -> Unit = {},
+    onLabelLongClick: (String) -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     TitledScreen(
@@ -288,6 +290,7 @@ fun AlarmsScreen(
                         selectedLabel = uiState.selectedLabel,
                         onLabelClick = onLabelClick,
                         modifier = itemModifier,
+                        onLabelLongClick = onLabelLongClick,
                     )
                 }
             }
