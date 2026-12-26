@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.stateIn
@@ -126,10 +127,16 @@ class AlarmsViewModel(
         viewModelScope.launch { repository.setEnabled(id, enabled) }
     }
 
-    /** Deletes the alarm with this [id]. Until the next one is deleted, [undoDelete] restores it. */
+    /**
+     * Deletes the alarm with this [id], and clears the label filter if its label is gone with it.
+     * Until the next one is deleted, [undoDelete] restores it.
+     */
     fun deleteAlarm(id: Long) {
         viewModelScope.launch {
             repository.deleteAlarm(id)?.let { deletedAlarm.value = it }
+            // If not, a new label with the same name would start selected.
+            val labels = repository.getLabelsStream().first()
+            filter.update { if (it.label in labels) it else it.copy(label = null) }
         }
     }
 
@@ -145,11 +152,6 @@ class AlarmsViewModel(
     /** Gives up bringing [deleted] back. An alarm deleted after it can still be restored. */
     fun forgetDeletedAlarm(deleted: DeletedAlarm) {
         deletedAlarm.compareAndSet(deleted, null)
-    }
-
-    /** Adds the label [name] if it is new. The filters stay as they are. */
-    fun addLabel(name: String) {
-        viewModelScope.launch { repository.addLabel(name) }
     }
 
     /**

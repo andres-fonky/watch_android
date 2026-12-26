@@ -10,7 +10,6 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
@@ -74,102 +73,6 @@ class LabelDialogTest {
     private var deletes = 0
 
     @Test
-    fun accept_needsMoreThanSpaces() {
-        setDialog()
-        button(R.string.action_accept).assertIsNotEnabled()
-
-        labelField().performTextInput("   ")
-        button(R.string.action_accept).assertIsNotEnabled()
-        assertNoError()
-
-        labelField().performTextInput("a")
-        button(R.string.action_accept).assertIsEnabled()
-        assertNoError()
-    }
-
-    @Test
-    fun acceptedLabel_isCleaned() {
-        setDialog()
-
-        labelField().performTextInput("  Early   gym ")
-
-        assertAccepted("Early gym")
-    }
-
-    @Test
-    fun existingName_showsTheErrorAndDisablesAccept_untilItChanges() {
-        setDialog()
-
-        labelField().performTextInput("wOrK")
-        assertRepeated()
-
-        labelField().performTextInput("s")
-        assertNoError()
-        button(R.string.action_accept).assertIsEnabled()
-
-        labelField().performTextReplacement("night  GYM")
-        assertRepeated()
-
-        labelField().performTextReplacement("night")
-        assertNoError()
-        assertAccepted("night")
-    }
-
-    @Test
-    fun label_isCutAtTwentyCharacters() {
-        setDialog()
-
-        labelField().performTextInput("a".repeat(19))
-        labelField().performTextInput("bc")
-
-        assertLabel("a".repeat(19) + "b")
-        assertAccepted("a".repeat(19) + "b")
-    }
-
-    @Test
-    fun typedText_survivesRecreation() {
-        val restorationTester = StateRestorationTester(composeRule)
-        restorationTester.setContent { CreateLabel() }
-        labelField().performTextInput("Gym")
-
-        restorationTester.emulateSavedInstanceStateRestore()
-
-        assertLabel("Gym")
-        assertAccepted("Gym")
-    }
-
-    @Test
-    fun field_hasFocusOnOpening() {
-        setDialog()
-
-        labelField().assertIsFocused()
-    }
-
-    @Test
-    fun onASmallPhoneWithLargeText_everythingCanBeReached() {
-        composeRule.setContent { SmallPhoneWithLargeText { CreateLabel() } }
-
-        assertEverythingCanBeReached()
-    }
-
-    /** The height is like the one that the keyboard leaves in landscape. */
-    @Test
-    fun onASmallAndLowWindowWithLargeText_everythingCanBeReached() {
-        composeRule.setContent {
-            SmallPhoneWithLargeText { CreateLabel(modifier = Modifier.height(240.dp)) }
-        }
-
-        assertEverythingCanBeReached()
-    }
-
-    @Test
-    fun creating_hasNoDeleteButton() {
-        setDialog()
-
-        button(R.string.action_delete).assertDoesNotExist()
-    }
-
-    @Test
     fun editing_startsWithTheCurrentName_andWithoutFocus() {
         setEditDialog()
 
@@ -190,6 +93,10 @@ class LabelDialogTest {
         labelField().performTextInput("   ")
         button(R.string.action_accept).assertIsNotEnabled()
         assertNoError()
+
+        labelField().performTextInput("a")
+        button(R.string.action_accept).assertIsEnabled()
+        assertNoError()
     }
 
     @Test
@@ -203,15 +110,45 @@ class LabelDialogTest {
     }
 
     @Test
-    fun editing_rejectsTheNameOfAnotherLabelInAnyCase() {
+    fun typedLabel_isCutAtTwentyCharacters() {
         setEditDialog()
 
-        labelField().performTextReplacement(" night  GYM ")
+        labelField().performTextReplacement("a".repeat(19))
+        labelField().performTextInput("bc")
+
+        assertLabel("a".repeat(19) + "b")
+        assertAccepted("a".repeat(19) + "b")
+    }
+
+    @Test
+    fun nameOfAnotherLabel_showsTheErrorAndDisablesAccept_untilItChanges() {
+        setEditDialog()
+
+        labelField().performTextReplacement(" night  GYM")
+        assertRepeated()
+
+        labelField().performTextInput("s")
+        assertNoError()
+        button(R.string.action_accept).assertIsEnabled()
+
+        labelField().performTextReplacement("nIGHT gym")
         assertRepeated()
 
         labelField().performTextReplacement("Night")
         assertNoError()
         assertAccepted("Night")
+    }
+
+    @Test
+    fun typedText_survivesRecreation() {
+        val restorationTester = StateRestorationTester(composeRule)
+        restorationTester.setContent { EditLabel() }
+        labelField().performTextReplacement("Gym")
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        assertLabel("Gym")
+        assertAccepted("Gym")
     }
 
     @Test
@@ -263,7 +200,6 @@ class LabelDialogTest {
             SmallPhoneWithLargeText { EditLabel(alarmCount = 2, alarms = mixedAlarms) }
         }
         assertEverythingCanBeReached(
-            name = "Night gym",
             alarmsTitle(),
             alarmsSwitch(),
             *DayOfWeek.entries.map { day(it) }.toTypedArray(),
@@ -278,6 +214,16 @@ class LabelDialogTest {
         composeRule.onNode(hasText(deleteAlarmsText(2))).assertIsWhollyVisible()
         confirmationButton(R.string.action_delete).assertIsWhollyVisible()
         confirmationButton(R.string.action_cancel).assertIsWhollyVisible()
+    }
+
+    /** The height is like the one that the keyboard leaves in landscape. */
+    @Test
+    fun onASmallAndLowWindowWithLargeText_everythingCanBeReached() {
+        composeRule.setContent {
+            SmallPhoneWithLargeText { EditLabel(modifier = Modifier.height(240.dp)) }
+        }
+
+        assertEverythingCanBeReached(button(R.string.action_delete))
     }
 
     @Test
@@ -416,7 +362,7 @@ class LabelDialogTest {
 
     /** Opens the confirmation for a label of [alarmCount] alarms and checks its texts. */
     private fun assertConfirmation(alarmCount: Int, expected: String) {
-        composeRule.setContent { EditLabel(alarmCount) }
+        composeRule.setContent { EditLabel(alarmCount = alarmCount) }
 
         button(R.string.action_delete).performClick()
 
@@ -444,12 +390,10 @@ class LabelDialogTest {
         assertAccepted("Gym")
     }
 
-    private fun assertEverythingCanBeReached(
-        name: String = "Work",
-        vararg others: SemanticsNodeInteraction,
-    ) {
+    /** Types a repeated name, so that its error is on screen too. */
+    private fun assertEverythingCanBeReached(vararg others: SemanticsNodeInteraction) {
         composeRule.assertIsSmallPhoneWithLargeText()
-        labelField().performTextReplacement(name)
+        labelField().performTextReplacement("Night gym")
         // So that the size of the window does not change during the checks.
         Espresso.closeSoftKeyboard()
 
@@ -468,26 +412,16 @@ class LabelDialogTest {
         return if (scrolls) performScrollTo() else this
     }
 
-    private fun setDialog() = composeRule.setContent { CreateLabel() }
-
-    @Composable
-    private fun CreateLabel(modifier: Modifier = Modifier) {
-        FonkyWatchTheme {
-            CreateLabelDialog(
-                labels = listOf("Work", "Night gym"),
-                onAccept = { accepted += it },
-                onCancel = {},
-                modifier = modifier,
-            )
-        }
-    }
-
     private fun setEditDialog(alarms: LabelAlarms? = null) =
         composeRule.setContent { EditLabel(alarms = alarms) }
 
     /** The window to edit "Work", the label of [alarmCount] alarms that share [alarms]. */
     @Composable
-    private fun EditLabel(alarmCount: Int = 0, alarms: LabelAlarms? = null) {
+    private fun EditLabel(
+        modifier: Modifier = Modifier,
+        alarmCount: Int = 0,
+        alarms: LabelAlarms? = null,
+    ) {
         FonkyWatchTheme {
             EditLabelDialog(
                 label = "Work",
@@ -502,6 +436,7 @@ class LabelDialogTest {
                 },
                 onCancel = { cancels++ },
                 onDelete = { deletes++ },
+                modifier = modifier,
             )
         }
     }

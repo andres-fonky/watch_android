@@ -478,7 +478,7 @@ class AlarmsViewModelTest {
     }
 
     @Test
-    fun deleteAlarm_ofTheLastOne_leavesNoAlarmsButKeepsItsLabel() = runTest {
+    fun deleteAlarm_ofTheLastOne_leavesNoAlarmsNorItsLabel() = runTest {
         repository.labels.value = listOf("Work")
         repository.alarms.value = listOf(alarm(1, hour = 7, label = "Work"))
         val viewModel = collectedViewModel()
@@ -486,23 +486,28 @@ class AlarmsViewModelTest {
         viewModel.deleteAlarm(1)
 
         assertFalse(viewModel.uiState.value.hasAlarms)
-        assertEquals(listOf("Work"), viewModel.uiState.value.labels)
+        assertEquals(emptyList<String>(), viewModel.uiState.value.labels)
     }
 
     @Test
-    fun addLabel_addsItToTheLabelsAndKeepsTheFiltersAndTheShownAlarms() = runTest {
+    fun deleteAlarm_clearsTheLabelFilterWithItsLastAlarm_alsoIfItIsCreatedAgain() = runTest {
         repository.setFilterableAlarms()
         val viewModel = collectedViewModel()
         viewModel.toggleDay(DayOfWeek.MONDAY)
         viewModel.toggleLabel("Work")
-        val before = viewModel.uiState.value
 
-        viewModel.addLabel("Gym")
-
-        assertEquals(before.copy(labels = listOf("Work", "Sport", "Gym")), viewModel.uiState.value)
-        assertEquals(DayOfWeek.MONDAY, viewModel.uiState.value.selectedDay)
+        viewModel.deleteAlarm(3)
         assertEquals("Work", viewModel.uiState.value.selectedLabel)
-        assertEquals(listOf(1L), viewModel.shownIds())
+
+        viewModel.deleteAlarm(1)
+        repository.addAlarm(
+            NewAlarm(LocalTime.NOON, days = setOf(DayOfWeek.SUNDAY), label = "Work"),
+        )
+
+        assertEquals(listOf("Sport", "Work"), viewModel.uiState.value.labels)
+        assertNull(viewModel.uiState.value.selectedLabel)
+        assertEquals(DayOfWeek.MONDAY, viewModel.uiState.value.selectedDay)
+        assertEquals(listOf(2L), viewModel.shownIds())
     }
 
     @Test
@@ -679,7 +684,9 @@ class AlarmsViewModelTest {
         assertEquals(listOf(null, "Sport"), viewModel.uiState.value.alarms.map { it.label })
         assertEquals(mapOf("Sport" to 1), viewModel.uiState.value.alarmCounts)
 
-        viewModel.addLabel("Work")
+        repository.addAlarm(
+            NewAlarm(LocalTime.NOON, days = setOf(DayOfWeek.SUNDAY), label = "Work"),
+        )
 
         assertEquals(listOf("Sport", "Work"), viewModel.uiState.value.labels)
         assertNull(viewModel.uiState.value.selectedLabel)
@@ -759,8 +766,11 @@ private class FakeAlarmRepository : AlarmRepository {
     val alarms = MutableStateFlow<List<Alarm>?>(null)
     val labels = MutableStateFlow(emptyList<String>())
 
-    /** The current label of each deleted alarm, by the alarm's id, which is its `labelId` here. */
-    private val deletedLabels = mutableMapOf<Long, String>()
+    /**
+     * The label of each deleted alarm and its place in the list, by the alarm's id, which is its
+     * `labelId` here. Without the labels that [deleteLabel] deleted.
+     */
+    private val deletedLabels = mutableMapOf<Long, IndexedValue<String>>()
 
     /** The highest id that was deleted, because it is not used again. */
     private var lastDeletedId = 0L
@@ -783,6 +793,7 @@ private class FakeAlarmRepository : AlarmRepository {
         if (alarms.value.orEmpty().none { it.id == id }) return null
         val updated = store(id, alarm)
         alarms.update { alarms -> alarms?.map { if (it.id == id) updated else it } }
+        deleteUnusedLabels()
         return updated
     }
 
@@ -807,25 +818,36 @@ private class FakeAlarmRepository : AlarmRepository {
         }
     }
 
-    override suspend fun addLabel(name: String) {
-        val label = cleanLabel(name) ?: return
-        labels.update { if (it.findLabel(label) == null) it + label else it }
+    private fun deleteUnusedLabels() {
+        val used = alarms.value.orEmpty().map { it.label }
+        labels.update { labels -> labels.filter { it in used } }
     }
 
     override suspend fun deleteAlarm(id: Long): DeletedAlarm? {
         val alarm = alarms.value.orEmpty().find { it.id == id } ?: return null
         alarms.update { it.orEmpty() - alarm }
         lastDeletedId = maxOf(lastDeletedId, id)
-        alarm.label?.let { deletedLabels[id] = it }
+        alarm.label?.let { deletedLabels[id] = IndexedValue(labels.value.indexOf(it), it) }
+        deleteUnusedLabels()
         return DeletedAlarm(alarm, labelId = alarm.label?.let { id }, skippedDate = null)
     }
 
     override suspend fun restoreAlarm(deleted: DeletedAlarm): Alarm? {
         restoreCount++
         if (alarms.value.orEmpty().any { it.id == deleted.alarm.id }) return null
-        val restored = deleted.alarm.copy(label = deletedLabels[deleted.labelId])
+        val label = deletedLabels[deleted.labelId]?.let(::restoreLabel)
+        val restored = deleted.alarm.copy(label = label)
         alarms.update { it.orEmpty() + restored }
         return restored
+    }
+
+    /** The label that has the same name now, or else [label] again in its old place. */
+    private fun restoreLabel(label: IndexedValue<String>): String {
+        labels.value.findLabel(label.value)?.let { return it }
+        labels.update {
+            it.toMutableList().apply { add(label.index.coerceIn(0, size), label.value) }
+        }
+        return label.value
     }
 
     override suspend fun updateLabel(
@@ -855,8 +877,12 @@ private class FakeAlarmRepository : AlarmRepository {
         alarms.update { alarms ->
             alarms?.map { if (it.label == label) it.with(changes).copy(label = newLabel) else it }
         }
-        deletedLabels.filterValues { it == label }.keys.forEach { id ->
-            if (newLabel == null) deletedLabels -= id else deletedLabels[id] = newLabel
+        deletedLabels.filterValues { it.value == label }.forEach { (id, deleted) ->
+            if (newLabel == null) {
+                deletedLabels -= id
+            } else {
+                deletedLabels[id] = deleted.copy(value = newLabel)
+            }
         }
     }
 

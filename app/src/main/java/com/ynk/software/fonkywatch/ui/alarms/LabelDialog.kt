@@ -6,15 +6,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -28,35 +24,6 @@ import com.ynk.software.fonkywatch.data.cleanLabel
 import com.ynk.software.fonkywatch.data.findLabel
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
-
-/**
- * The window to create a label. What is typed survives rotation.
- *
- * @param labels the names that are taken.
- * @param onAccept receives the name, already cleaned.
- * @param onCancel is called by the button and by Back. A tap outside does nothing.
- */
-@Composable
-fun CreateLabelDialog(
-    labels: List<String>,
-    onAccept: (String) -> Unit,
-    onCancel: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var text by rememberSaveable { mutableStateOf("") }
-
-    EditorWindow(onDismiss = onCancel) {
-        LabelContent(
-            title = stringResource(R.string.label_create),
-            text = text,
-            labels = labels,
-            onTextChange = { text = it },
-            onAccept = onAccept,
-            onCancel = onCancel,
-            modifier = modifier,
-        )
-    }
-}
 
 /**
  * The window to edit or delete [label] and to change all its alarms at once. What the user types
@@ -139,62 +106,30 @@ private fun EditLabelContent(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LabelContent(
-        title = stringResource(R.string.label_edit_title),
-        text = text,
-        labels = otherLabels,
-        onTextChange = onTextChange,
-        onAccept = onAccept,
-        onCancel = onCancel,
-        modifier = modifier,
-        editingOptions = {
-            LabelAlarmsSection(
-                alarms = alarms,
-                changes = changes,
-                onEdit = onEdit,
-                onSoundClick = onSoundClick,
-            )
-            DeleteButton(onClick = onDelete)
-        },
-    )
-}
-
-/** The field with the name, and below it the [editingOptions], which are null when creating. */
-@Composable
-private fun LabelContent(
-    title: String,
-    text: String,
-    labels: List<String>,
-    onTextChange: (String) -> Unit,
-    onAccept: (String) -> Unit,
-    onCancel: () -> Unit,
-    modifier: Modifier = Modifier,
-    editingOptions: (@Composable () -> Unit)? = null,
-) {
     val cleaned = cleanLabel(text)
-    val isRepeated = cleaned != null && labels.findLabel(cleaned) != null
+    val isRepeated = cleaned != null && otherLabels.findLabel(cleaned) != null
 
     EditorFrame(
-        title = title,
+        title = stringResource(R.string.label_edit_title),
         onAccept = { if (cleaned != null) onAccept(cleaned) },
         onCancel = onCancel,
         modifier = modifier,
         isAcceptEnabled = cleaned != null && !isRepeated,
     ) {
-        val focusRequester = remember { FocusRequester() }
+        // Without focus, because the keyboard would hide the options on a small phone.
         LabelField(
             text = text,
             onTextChange = onTextChange,
-            modifier = Modifier.padding(horizontal = 16.dp).focusRequester(focusRequester),
+            modifier = Modifier.padding(horizontal = 16.dp),
             errorMessage = if (isRepeated) stringResource(R.string.label_exists) else null,
         )
-        // Here and not outside the frame, which composes its content later: the field must exist.
-        // Not when editing, where the keyboard would hide the options on a small phone.
-        if (editingOptions == null) {
-            LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
-        } else {
-            editingOptions()
-        }
+        LabelAlarmsSection(
+            alarms = alarms,
+            changes = changes,
+            onEdit = onEdit,
+            onSoundClick = onSoundClick,
+        )
+        DeleteButton(onClick = onDelete)
     }
 }
 
@@ -233,38 +168,14 @@ private fun DeleteLabelDialog(
 }
 
 @Composable
-private fun CreateLabelPreview(text: String) {
-    FonkyWatchTheme {
-        LabelContent(
-            title = stringResource(R.string.label_create),
-            text = text,
-            labels = listOf("Semana", "Deporte"),
-            onTextChange = {},
-            onAccept = {},
-            onCancel = {},
-        )
-    }
-}
-
-@Preview(name = "Empty", locale = "es")
-@Composable
-private fun CreateLabelEmptyPreview() {
-    CreateLabelPreview(text = "")
-}
-
-@Preview(name = "Repeated name", locale = "es")
-@Preview(name = "Dark", locale = "es", uiMode = UI_MODE_NIGHT_YES)
-@Preview(name = "Large text", locale = "es", widthDp = 304, fontScale = 2f)
-@Composable
-private fun CreateLabelRepeatedPreview() {
-    CreateLabelPreview(text = "deporte")
-}
-
-@Composable
-private fun EditLabelPreview(alarms: LabelAlarms?, changes: LabelChanges = LabelChanges()) {
+private fun EditLabelPreview(
+    alarms: LabelAlarms?,
+    changes: LabelChanges = LabelChanges(),
+    text: String = "Deporte",
+) {
     FonkyWatchTheme {
         EditLabelContent(
-            text = "Deporte",
+            text = text,
             otherLabels = listOf("Semana"),
             alarms = alarms,
             changes = changes,
@@ -298,6 +209,17 @@ private fun EditLabelCommonPreview() {
 @Composable
 private fun EditLabelMixedPreview() {
     EditLabelPreview(LabelAlarms(isEnabled = null, days = null, sound = null))
+}
+
+@Preview(name = "Edit, repeated name", locale = "es")
+@Preview(name = "Edit, repeated name, dark", locale = "es", uiMode = UI_MODE_NIGHT_YES)
+@Preview(name = "Edit, repeated name, large text", locale = "es", widthDp = 304, fontScale = 2f)
+@Composable
+private fun EditLabelRepeatedPreview() {
+    EditLabelPreview(
+        alarms = LabelAlarms(isEnabled = null, days = null, sound = null),
+        text = "semana",
+    )
 }
 
 @Preview(name = "Edit, no days chosen", locale = "es")

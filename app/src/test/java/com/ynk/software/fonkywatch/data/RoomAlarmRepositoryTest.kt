@@ -159,7 +159,7 @@ class RoomAlarmRepositoryTest {
         )
         assertEquals(expected, updated)
         assertEquals(listOf(expected), alarms())
-        assertEquals(listOf("Gym"), labels())
+        assertEquals(emptyList<String>(), labels())
     }
 
     @Test
@@ -175,16 +175,29 @@ class RoomAlarmRepositoryTest {
     }
 
     @Test
-    fun deleteAlarm_deletesOnlyThatOne_andKeepsItsLabel() = runTest {
+    fun deleteAlarm_deletesOnlyThatOne_andItsLabelOnlyWithItsLastAlarm() = runTest {
         val alarm = repository.addAlarm(gymAlarm)
         val other = repository.addAlarm(gymAlarm)
 
         repository.deleteAlarm(alarm.id)
         assertEquals(listOf(other), alarms())
+        assertEquals(listOf("Gym"), labels())
 
         repository.deleteAlarm(other.id)
         assertEquals(emptyList<Alarm>(), alarms())
-        assertEquals(listOf("Gym"), labels())
+        assertEquals(emptyList<String>(), labels())
+    }
+
+    @Test
+    fun updateAlarm_keepsTheOldLabelWhileAnotherAlarmUsesIt() = runTest {
+        val first = repository.addAlarm(gymAlarm)
+        val second = repository.addAlarm(gymAlarm)
+
+        repository.updateAlarm(first.id, gymAlarm.copy(label = "Work"))
+        assertEquals(listOf("Gym", "Work"), labels())
+
+        repository.updateAlarm(second.id, gymAlarm.copy(label = "Work"))
+        assertEquals(listOf("Work"), labels())
     }
 
     @Test
@@ -212,31 +225,73 @@ class RoomAlarmRepositoryTest {
     @Test
     fun restoreAlarm_whoseLabelWasRenamed_hasTheNewName() = runTest {
         val alarm = repository.addAlarm(gymAlarm)
+        val other = repository.addAlarm(gymAlarm)
         val deleted = delete(alarm.id)
         repository.updateLabel("Gym", "Pool")
         // Another label that took the old name.
-        repository.addLabel("Gym")
+        val newGym = repository.addAlarm(gymAlarm)
 
         val restored = repository.restoreAlarm(deleted)
 
         assertEquals(alarm.copy(label = "Pool"), restored)
-        assertEquals(listOf(restored), alarms())
+        assertEquals(listOf(restored, other.copy(label = "Pool"), newGym), alarms())
         assertEquals(listOf("Pool", "Gym"), labels())
     }
 
     @Test
     fun restoreAlarm_whoseLabelWasDeleted_hasNoLabel() = runTest {
         val alarm = repository.addAlarm(gymAlarm)
+        val other = repository.addAlarm(gymAlarm)
         val deleted = delete(alarm.id)
         repository.deleteLabel("Gym")
         // A new label, even with the same name, is not the one it had.
-        repository.addLabel("Gym")
+        val newGym = repository.addAlarm(gymAlarm)
 
         val restored = repository.restoreAlarm(deleted)
 
         assertEquals(alarm.copy(label = null), restored)
-        assertEquals(listOf(restored), alarms())
+        assertEquals(listOf(restored, other.copy(label = null), newGym), alarms())
         assertEquals(listOf("Gym"), labels())
+    }
+
+    @Test
+    fun restoreAlarm_thatWasTheLastOfItsLabel_bringsTheLabelBackInItsPlace() = runTest {
+        val gym = repository.addAlarm(gymAlarm)
+        val work = repository.addAlarm(NewAlarm(LocalTime.NOON, label = "Work"))
+        val deleted = delete(gym.id)
+        assertEquals(listOf("Work"), labels())
+
+        assertEquals(gym, repository.restoreAlarm(deleted))
+
+        assertEquals(listOf(gym, work), alarms())
+        assertEquals(listOf("Gym", "Work"), labels())
+    }
+
+    @Test
+    fun restoreAlarm_whoseLabelWasCreatedAgain_usesTheNewOne() = runTest {
+        val alarm = repository.addAlarm(gymAlarm.copy(label = "Música"))
+        val deleted = delete(alarm.id)
+        val newer = repository.addAlarm(gymAlarm.copy(label = "MÚSICA"))
+
+        val restored = repository.restoreAlarm(deleted)
+
+        assertEquals(alarm.copy(label = "MÚSICA"), restored)
+        assertEquals(listOf(restored, newer), alarms())
+        assertEquals(listOf("MÚSICA"), labels())
+    }
+
+    @Test
+    fun restoreAlarm_whoseLabelLostItsOtherAlarmLater_hasItsLabel() = runTest {
+        val alarm = repository.addAlarm(gymAlarm)
+        val other = repository.addAlarm(gymAlarm)
+        val deleted = delete(alarm.id)
+        val moved = repository.updateAlarm(other.id, gymAlarm.copy(label = "Work"))
+        assertEquals(listOf("Work"), labels())
+
+        assertEquals(alarm, repository.restoreAlarm(deleted))
+
+        assertEquals(listOf(alarm, moved), alarms())
+        assertEquals(listOf("Gym", "Work"), labels())
     }
 
     @Test
@@ -252,19 +307,20 @@ class RoomAlarmRepositoryTest {
 
     @Test
     fun alarmLabel_isCleanedAndAddedToTheLabels() = runTest {
-        repository.addLabel("Work")
+        repository.addAlarm(NewAlarm(LocalTime.NOON, label = "Work"))
 
         val added = repository.addAlarm(NewAlarm(LocalTime.NOON, label = "  Night   gym "))
+        assertEquals(listOf("Work", "Night gym"), labels())
         val updated = repository.updateAlarm(added.id, NewAlarm(LocalTime.NOON, label = " Pool "))
 
         assertEquals("Night gym", added.label)
         assertEquals("Pool", updated?.label)
-        assertEquals(listOf("Work", "Night gym", "Pool"), labels())
+        assertEquals(listOf("Work", "Pool"), labels())
     }
 
     @Test
     fun alarmLabel_thatExistsInAnotherCase_isReused() = runTest {
-        repository.addLabel("Música")
+        repository.addAlarm(NewAlarm(LocalTime.MIDNIGHT, label = "Música"))
 
         val added = repository.addAlarm(NewAlarm(LocalTime.NOON, label = "MÚSICA"))
         val updated = repository.updateAlarm(added.id, NewAlarm(LocalTime.NOON, label = " música "))
@@ -284,23 +340,24 @@ class RoomAlarmRepositoryTest {
     }
 
     @Test
-    fun addLabel_cleansItAndAddsItAtTheEndWithoutChangingTheAlarms() = runTest {
-        val alarm = repository.addAlarm(NewAlarm(LocalTime.NOON, label = "Work"))
+    fun alarmLabel_isCutToTheLongestLabel() = runTest {
+        val longest = "a".repeat(MAX_LABEL_LENGTH)
 
-        repository.addLabel("  Night   gym ")
-        repository.addLabel("a".repeat(MAX_LABEL_LENGTH + 1))
+        val added = repository.addAlarm(NewAlarm(LocalTime.NOON, label = longest + "a"))
 
-        assertEquals(listOf("Work", "Night gym", "a".repeat(MAX_LABEL_LENGTH)), labels())
-        assertEquals(listOf(alarm), alarms())
+        assertEquals(longest, added.label)
+        assertEquals(listOf(longest), labels())
     }
 
     @Test
-    fun addLabel_thatIsBlankOrExists_changesNothing() = runTest {
+    fun alarmLabels_thatExist_areNotAddedAgain() = runTest {
         val labels = listOf("Work", "Música", "Night gym")
-        labels.forEach { repository.addLabel(it) }
+        labels.forEach { repository.addAlarm(NewAlarm(LocalTime.NOON, label = it)) }
 
-        listOf("", "   ", "WORK", "MÚSICA", " night   GYM ").forEach { repository.addLabel(it) }
+        val added = listOf("WORK", "MÚSICA", " night   GYM ")
+            .map { repository.addAlarm(NewAlarm(LocalTime.NOON, label = it)) }
 
+        assertEquals(labels, added.map { it.label })
         assertEquals(labels, labels())
     }
 
@@ -314,14 +371,14 @@ class RoomAlarmRepositoryTest {
         assertEquals(listOf("Swimming pool", "Work"), labels())
         assertEquals(listOf(gym.copy(label = "Swimming pool"), work), alarms())
         // The old name is free again, and the new one is taken.
-        repository.addLabel("gym")
-        repository.addLabel("SWIMMING POOL")
+        repository.addAlarm(NewAlarm(LocalTime.NOON, label = "gym"))
+        repository.addAlarm(NewAlarm(LocalTime.NOON, label = "SWIMMING POOL"))
         assertEquals(listOf("Swimming pool", "Work", "gym"), labels())
     }
 
     @Test
     fun updateLabel_canChangeOnlyTheCase() = runTest {
-        repository.addLabel("música")
+        repository.addAlarm(gymAlarm.copy(label = "música"))
 
         assertTrue(repository.updateLabel("música", "Música"))
 
@@ -330,8 +387,8 @@ class RoomAlarmRepositoryTest {
 
     @Test
     fun updateLabel_toABlankOrTakenName_orFromAnUnknownOne_changesNothing() = runTest {
-        repository.addLabel("Gym")
-        repository.addLabel("Work")
+        repository.addAlarm(gymAlarm)
+        repository.addAlarm(gymAlarm.copy(label = "Work"))
 
         assertFalse(repository.updateLabel("Gym", "  "))
         assertFalse(repository.updateLabel("Gym", "WORK"))
@@ -451,14 +508,17 @@ class RoomAlarmRepositoryTest {
         val emissions = collect(repository.getLabelsStream())
         assertEquals(emptyList<String>(), emissions.receive())
 
-        repository.addLabel("Work")
+        repository.addAlarm(gymAlarm.copy(label = "Work"))
         assertEquals(listOf("Work"), emissions.receive())
 
-        repository.addAlarm(gymAlarm)
+        val gym = repository.addAlarm(gymAlarm)
         assertEquals(listOf("Work", "Gym"), emissions.receive())
 
         repository.deleteLabel("Work")
         assertEquals(listOf("Gym"), emissions.receive())
+
+        repository.deleteAlarm(gym.id)
+        assertEquals(emptyList<String>(), emissions.receive())
     }
 
     @Test
@@ -485,7 +545,6 @@ class RoomAlarmRepositoryTest {
             val repository = RoomAlarmRepository(firstRun, FakeAlarmScheduler(), FakeRingStore())
             val gym = repository.addAlarm(gymAlarm)
             val noon = repository.addAlarm(NewAlarm(LocalTime.NOON))
-            repository.addLabel("Unused")
             repository.setEnabled(noon.id, enabled = false)
             val evening = gymAlarm.copy(time = LocalTime.of(20, 0), label = "Work")
             val work = repository.addAlarm(evening)
@@ -514,7 +573,7 @@ class RoomAlarmRepositoryTest {
         try {
             val repository = RoomAlarmRepository(secondRun, FakeAlarmScheduler(), FakeRingStore())
             assertEquals(expected, repository.getAlarmsStream().first())
-            assertEquals(listOf("Pool", "Unused"), repository.getLabelsStream().first())
+            assertEquals(listOf("Pool"), repository.getLabelsStream().first())
         } finally {
             secondRun.close()
         }

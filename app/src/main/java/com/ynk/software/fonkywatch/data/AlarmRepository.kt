@@ -7,7 +7,7 @@ interface AlarmRepository {
     /** All alarms, ordered by time and then by id. */
     fun getAlarmsStream(): Flow<List<Alarm>>
 
-    /** All labels from the oldest to the newest, including the ones that no alarm uses. */
+    /** All labels from the oldest to the newest. Each one has at least one alarm. */
     fun getLabelsStream(): Flow<List<String>>
 
     /**
@@ -18,8 +18,8 @@ interface AlarmRepository {
 
     /**
      * Replaces every choice of the alarm with this [id] by those of [alarm], enables it and returns
-     * it as stored. Its label is treated as in [addAlarm], and the old one stays in the labels.
-     * If no alarm has this [id], it changes nothing and returns null.
+     * it as stored. Its label is treated as in [addAlarm], and the old one is deleted if no
+     * alarm uses it any more. If no alarm has this [id], it changes nothing and returns null.
      */
     suspend fun updateAlarm(id: Long, alarm: NewAlarm): Alarm?
 
@@ -27,22 +27,18 @@ interface AlarmRepository {
 
     /**
      * Deletes the alarm with this [id] and returns what [restoreAlarm] needs to bring it back, or
-     * null if there is none. Its label stays in the labels.
+     * null if there is none. Its label is deleted too if no other alarm uses it.
      */
     suspend fun deleteAlarm(id: Long): DeletedAlarm?
 
     /**
      * Brings [deleted] back with the same id, choices, state and skipped day, and returns it as
-     * stored. Its label has its current name, or is gone if it was deleted in the meantime.
+     * stored. Its label has its current name. If it was deleted because no alarm used it, it comes
+     * back in its old place with the name that [deleted] has, or as the label that has that name
+     * now, ignoring case. If [deleteLabel] deleted it, the alarm has no label.
      * If an alarm with that id exists, it changes nothing and returns null.
      */
     suspend fun restoreAlarm(deleted: DeletedAlarm): Alarm?
-
-    /**
-     * Stores the label [name] after [cleanLabel]. If it is blank or already exists, ignoring case,
-     * it changes nothing.
-     */
-    suspend fun addLabel(name: String)
 
     /**
      * Changes the label [name] to [newName], after [cleanLabel], also in the alarms that use it,

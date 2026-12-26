@@ -69,12 +69,11 @@ fun AlarmsScreen(
     val is24Hour = settings.alarmsTimeFormat.is24Hour(isPhone24Hour = isPhone24Hour())
     // Saved with its draft, so that rotation does not read the time or the alarm again.
     var openEditor by rememberSaveable(stateSaver = OpenEditorSaver) { mutableStateOf(null) }
-    var isCreatingLabel by rememberSaveable { mutableStateOf(false) }
     var isShowingLabels by rememberSaveable { mutableStateOf(false) }
     // The label whose window is open, as it was before editing it.
     var editedLabel by rememberSaveable { mutableStateOf<String?>(null) }
     // Quick taps must not open a second window, or change the one that is already open.
-    val isWindowOpen = { openEditor != null || isCreatingLabel || editedLabel != null }
+    val isWindowOpen = { openEditor != null || editedLabel != null }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val deletedMessage = stringResource(R.string.alarm_deleted)
@@ -127,7 +126,6 @@ fun AlarmsScreen(
                         openEditor = OpenEditor(alarmId = null, initialDraft = draft)
                     }
                 },
-                onCreateLabel = { if (!isWindowOpen()) isCreatingLabel = true },
                 onEditLabels = { if (!isWindowOpen()) isShowingLabels = true },
                 onOpenSettings = { if (!isWindowOpen()) onOpenSettings() },
                 modifier = modifier,
@@ -139,17 +137,6 @@ fun AlarmsScreen(
     }
 
     NotificationExplanation(permissions)
-
-    if (isCreatingLabel) {
-        CreateLabelDialog(
-            labels = uiState.labels,
-            onAccept = { label ->
-                isCreatingLabel = false
-                viewModel.addLabel(label)
-            },
-            onCancel = { isCreatingLabel = false },
-        )
-    }
 
     // Not while loading: without the other labels and the count, the window would be wrong.
     editedLabel?.takeUnless { uiState.isLoading }?.let { label ->
@@ -238,7 +225,6 @@ fun AlarmsScreen(
     onAlarmEnabledChange: (id: Long, enabled: Boolean) -> Unit,
     onAlarmClick: (Alarm) -> Unit,
     onAddAlarm: () -> Unit,
-    onCreateLabel: () -> Unit,
     onEditLabels: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -253,7 +239,6 @@ fun AlarmsScreen(
             MoreOptionsMenu(
                 onOpenSettings = onOpenSettings,
                 options = listOf(
-                    MenuOption(R.string.label_create, R.drawable.ic_label, onCreateLabel),
                     MenuOption(R.string.labels_edit, R.drawable.ic_edit, onEditLabels),
                 ),
             )
@@ -423,7 +408,6 @@ private fun AlarmsScreenPreview(
             onAlarmEnabledChange = { _, _ -> },
             onAlarmClick = {},
             onAddAlarm = {},
-            onCreateLabel = {},
             onEditLabels = {},
             onOpenSettings = {},
             problem = problem,
