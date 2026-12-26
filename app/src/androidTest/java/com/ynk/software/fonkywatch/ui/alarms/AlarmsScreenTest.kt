@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -35,6 +37,7 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -43,6 +46,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
@@ -640,6 +645,90 @@ class AlarmsScreenTest {
         labelField().assert(hasText("Night gym"))
         windowChip("Night gym").assertIsSelected()
         windowChip("Sport").assertDoesNotExist()
+    }
+
+    @Test
+    fun longPressOnALabel_opensItsWindow_withoutFiltering_andATapStillFilters() {
+        setScreenWithAlarms()
+
+        chip("Sport").performTouchInput { longClick() }
+        editLabelTitle().assertIsDisplayed()
+        labelField().assert(hasText("Sport"))
+        button(R.string.action_cancel).performClick()
+
+        assertNoWindow()
+        chip("Sport").assertIsNotSelected()
+        assertShownAlarms(workAlarm, sportAlarm)
+
+        chip("Sport").performTouchInput { click() }.assertIsSelected()
+        assertNoWindow()
+        assertShownAlarms(sportAlarm)
+    }
+
+    @Test
+    fun longPressOnTheSelectedLabel_opensItsWindow_andLeavesItSelected() {
+        setScreenWithAlarms()
+        chip("Sport").performClick().assertIsSelected()
+
+        chip("Sport").performTouchInput { longClick() }
+        editLabelTitle().assertIsDisplayed()
+        labelField().assert(hasText("Sport"))
+        button(R.string.action_cancel).performClick()
+
+        assertNoWindow()
+        chip("Sport").assertIsSelected()
+        assertShownAlarms(sportAlarm)
+    }
+
+    @Test
+    fun holdingALabelToStopTheMovingList_opensNoWindow() {
+        val alarms = List(20) { workAlarm.copy(id = it.toLong(), time = LocalTime.of(it, 0)) }
+        setScreenWithAlarms(alarms = alarms)
+        val top = chip("Work").getUnclippedBoundsInRoot().top
+        composeRule.mainClock.autoAdvance = false
+
+        composeRule.onNode(hasScrollToIndexAction()).performTouchInput {
+            swipe(start = center, end = center - Offset(0f, 40.dp.toPx()), durationMillis = 40)
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        chip("Work").performTouchInput { down(center) }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        chip("Work").performTouchInput { up() }
+        composeRule.mainClock.autoAdvance = true
+
+        assertTrue(chip("Work").assertIsDisplayed().getUnclippedBoundsInRoot().top < top)
+        assertNoWindow()
+        chip("Work").assertIsNotSelected()
+    }
+
+    @Test
+    fun longClickActionOfALabel_saysWhatItDoes_andOpensItsWindow() {
+        setScreenWithAlarms()
+        val action = chip("Sport").fetchSemanticsNode().config[SemanticsActions.OnLongClick]
+        assertEquals(text(R.string.label_edit_title), action.label)
+
+        chip("Sport").performSemanticsAction(SemanticsActions.OnLongClick)
+
+        editLabelTitle().assertIsDisplayed()
+        labelField().assert(hasText("Sport"))
+    }
+
+    @Test
+    fun labelRenamedAfterALongPress_changesItsChip_whichOpensWithTheNewName() {
+        val viewModel = setScreenWithAlarms()
+
+        chip("Sport").performTouchInput { longClick() }
+        setLabel("Gym")
+        button(R.string.action_accept).performClick()
+
+        assertNoWindow()
+        chip("Sport").assertDoesNotExist()
+        chip("Gym").assertIsDisplayed().assertIsNotSelected()
+        assertAlarms(viewModel, workAlarm, sportAlarm.copy(label = "Gym"))
+
+        chip("Gym").performTouchInput { longClick() }
+        editLabelTitle().assertIsDisplayed()
+        labelField().assert(hasText("Gym"))
     }
 
     @Test

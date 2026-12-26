@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -223,6 +224,15 @@ class AlarmEditorDialogTest {
         chip("Sport").performClick().assertIsNotSelected()
         assertLabel("")
         assertAccepted(initialDraft)
+    }
+
+    @Test
+    fun chips_haveNoLongClick() {
+        setDialog()
+
+        listOf("Work", "Sport").forEach {
+            chip(it).assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
+        }
     }
 
     @Test
