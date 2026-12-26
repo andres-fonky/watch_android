@@ -170,6 +170,12 @@ fun AlarmsScreen(
 
     openEditor?.let { editor ->
         val phoneSounds by viewModel.phoneSounds.collectAsStateWithLifecycle()
+        val addSoundState by viewModel.addSoundState.collectAsStateWithLifecycle()
+        // A file that is still being added must not reach the next window.
+        val closeEditor = {
+            openEditor = null
+            viewModel.clearAddSound()
+        }
         AlarmEditorDialog(
             title = if (editor.alarmId == null) {
                 stringResource(R.string.alarm_create_title)
@@ -181,10 +187,16 @@ fun AlarmsScreen(
             phoneSounds = phoneSounds,
             is24Hour = is24Hour,
             samplePlayer = samplePlayer,
+            addSoundState = addSoundState,
+            onAddSound = rememberSoundFilePicker(
+                onPick = viewModel::addSound,
+                onUnavailable = viewModel::failAddSound,
+            ),
+            onClearAddSound = viewModel::clearAddSound,
             onAccept = { alarm ->
                 // Read again, because a quick second tap must not save the alarm twice.
                 openEditor?.let { (alarmId) ->
-                    openEditor = null
+                    closeEditor()
                     if (alarmId == null) {
                         viewModel.addAlarm(alarm)
                         permissions.onAlarmAdded()
@@ -193,13 +205,13 @@ fun AlarmsScreen(
                     }
                 }
             },
-            onCancel = { openEditor = null },
+            onCancel = closeEditor,
             onDelete = if (editor.alarmId == null) {
                 null
             } else {
                 {
                     openEditor?.alarmId?.let { alarmId ->
-                        openEditor = null
+                        closeEditor()
                         viewModel.deleteAlarm(alarmId)
                     }
                 }

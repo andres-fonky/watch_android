@@ -79,6 +79,9 @@
     <string name="alarm_sound">Sound</string>
     <string name="alarm_sound_phone">Phone\'s alarm sound</string>
     <string name="alarm_sound_silent">Silent</string>
+    <string name="alarm_sound_add">Add a sound file</string>
+    <string name="alarm_sound_adding">Adding the sound…</string>
+    <string name="alarm_sound_add_failed">This file could not be added. Choose an audio file of up to 50 MB.</string>
     <string name="alarm_vibration">Vibration</string>
     <string name="alarm_vibration_basic">Basic</string>
     <string name="alarm_vibration_heartbeat">Heartbeat</string>

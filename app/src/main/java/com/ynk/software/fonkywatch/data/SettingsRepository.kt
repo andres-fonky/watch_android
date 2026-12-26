@@ -14,6 +14,7 @@ import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 interface SettingsRepository {
@@ -52,6 +53,13 @@ class DataStoreSettingsRepository(
     override suspend fun updateSettings(change: AppSettings.() -> AppSettings) {
         dataStore.edit { preferences -> preferences.store(preferences.toSettings().change()) }
     }
+
+    /**
+     * The stored sound for new alarms. Unlike [getSettingsStream], it throws an [IOException] if it
+     * cannot be read, for who must not take the initial value for the stored one.
+     */
+    internal suspend fun getNewAlarmSound(): AlarmSound =
+        dataStore.data.first().toSettings().newAlarmSound
 
     private fun Preferences.toSettings(): AppSettings {
         val initial = AppSettings()

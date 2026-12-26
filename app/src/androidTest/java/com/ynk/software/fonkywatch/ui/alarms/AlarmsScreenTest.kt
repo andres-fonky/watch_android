@@ -1,7 +1,14 @@
 package com.ynk.software.fonkywatch.ui.alarms
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.text.format.DateFormat
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -17,6 +24,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
@@ -50,6 +58,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityOptionsCompat
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -69,7 +78,9 @@ import com.ynk.software.fonkywatch.ui.theme.DarkColorScheme
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
 import java.time.LocalTime
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -83,6 +94,11 @@ class AlarmsScreenTest {
     val composeRule = createComposeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private val samplePlayer = FakeSoundSamplePlayer()
+    private val filePicker = FakeFilePicker()
+    private val sounds = AddingSoundRepository()
+    private val song = AlarmSound.Custom(uri = "file:///alarm_sounds/song.mp3", name = "Song")
 
     private val workAlarm = Alarm(
         id = 1,
@@ -956,6 +972,254 @@ class AlarmsScreenTest {
         deletedNotice().assertDoesNotExist()
     }
 
+    @Test
+    fun fileAddedWhileCreating_isChosenAndPlayedOnce_andSavedWithTheAlarm() {
+        val viewModel = setScreenWithFiles(alarms = listOf(workAlarm))
+        addButton().performClick()
+
+        addSongFromTheOpenWindow()
+
+        assertAlarms(
+            viewModel,
+            workAlarm,
+            Alarm(
+                id = 2,
+                time = LocalTime.NOON,
+                days = emptySet(),
+                label = null,
+                isEnabled = true,
+                sound = song,
+            ),
+        )
+    }
+
+    @Test
+    fun fileAddedWhileEditing_isChosenAndPlayedOnce_andSavedWithTheAlarm() {
+        val viewModel = setScreenWithFiles(alarms = listOf(bellsAlarm, workAlarm))
+        card(bellsAlarm).performClick()
+
+        addSongFromTheOpenWindow()
+
+        assertAlarms(viewModel, bellsAlarm.copy(isEnabled = true, sound = song), workAlarm)
+    }
+
+    /** Adds [song] in the open window, checks it and accepts. */
+    private fun addSongFromTheOpenWindow() {
+        button(R.string.alarm_sound).performScrollTo().performClick()
+        button(R.string.alarm_sound_add).performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, filePicker.intents.size)
+            val intent = filePicker.intents.single()
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT, intent.action)
+            assertEquals(
+                listOf("audio/*", "application/ogg"),
+                intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)?.toList(),
+            )
+        }
+
+        pickFile()
+        composeRule.runOnIdle { assertEquals(listOf(FILE_URI), sounds.requests) }
+        button(R.string.action_accept).assertIsNotEnabled()
+        composeRule.onNode(isInSoundList(R.string.alarm_sound_adding)).assertIsDisplayed()
+        composeRule.runOnIdle { sounds.finish(song) }
+
+        option("Song").assertIsDisplayed().assertIsSelected()
+        composeRule.runOnIdle {
+            assertEquals(listOf<AlarmSound>(song), samplePlayer.played)
+            assertTrue(samplePlayer.isPlaying)
+        }
+        button(R.string.action_close).performClick()
+        composeRule.runOnIdle { assertFalse(samplePlayer.isPlaying) }
+        button(R.string.alarm_sound).assert(hasText("Song"))
+        button(R.string.action_accept).performClick()
+        assertNoWindow()
+    }
+
+    @Test
+    fun dismissedPicker_changesNothing_andCanBeOpenedAgain() {
+        val viewModel = setScreenWithFiles(alarms = listOf(bellsAlarm))
+        card(bellsAlarm).performClick()
+        button(R.string.alarm_sound).performScrollTo().performClick()
+
+        button(R.string.alarm_sound_add).performClick()
+        pickFile(uri = null)
+        button(R.string.alarm_sound_add).performClick()
+        pickFile(uri = null)
+
+        composeRule.runOnIdle {
+            assertEquals(2, filePicker.intents.size)
+            assertEquals(emptyList<String>(), sounds.requests)
+            assertEquals(emptyList<AlarmSound>(), samplePlayer.played)
+        }
+        composeRule.onNodeWithText(text(R.string.alarm_sound_add_failed)).assertDoesNotExist()
+        button(R.string.action_close).performClick()
+        button(R.string.alarm_sound).assert(hasText("Bells"))
+        button(R.string.action_accept).performClick()
+        assertAlarms(viewModel, bellsAlarm.copy(isEnabled = true))
+    }
+
+    @Test
+    fun twoQuickTapsOnAddSound_openOnePicker() {
+        setScreenWithFiles()
+        openSoundsOfANewAlarm()
+
+        val add = button(R.string.alarm_sound_add)
+        clickInOneFrame(add, add)
+
+        composeRule.runOnIdle { assertEquals(1, filePicker.intents.size) }
+    }
+
+    @Test
+    fun fileChosenAfterTheActivityIsCreatedAgain_isAdded() {
+        val viewModel = AlarmsViewModel(inMemoryRepository(emptyList()), sounds)
+        val restorationTester = StateRestorationTester(composeRule)
+        restorationTester.setContent { ScreenWithFiles(viewModel) }
+        openSoundsOfANewAlarm()
+        button(R.string.alarm_sound_add).performClick()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+        pickFile()
+        composeRule.runOnIdle { sounds.finish(song) }
+
+        option("Song").assertIsDisplayed().assertIsSelected()
+    }
+
+    @Test
+    fun listClosedWhileAdding_theWindowSaysSo_andTheSoundIsChosenAtTheEnd() {
+        setScreenWithFiles()
+        openSoundsOfANewAlarm()
+        button(R.string.alarm_sound_add).performClick()
+        pickFile()
+
+        button(R.string.action_close).performClick()
+        button(R.string.alarm_sound).assert(hasText(text(R.string.alarm_sound_adding)))
+        button(R.string.action_accept).assertIsNotEnabled()
+
+        composeRule.runOnIdle { sounds.finish(song) }
+        button(R.string.alarm_sound).assert(hasText("Song"))
+        button(R.string.action_accept).assertIsEnabled()
+        composeRule.runOnIdle { assertEquals(emptyList<AlarmSound>(), samplePlayer.played) }
+    }
+
+    @Test
+    fun fileThatCannotBeAdded_showsTheError_keepsTheSound_andAnotherChoiceClearsIt() {
+        setScreenWithFiles()
+        openSoundsOfANewAlarm()
+        button(R.string.alarm_sound_add).performClick()
+        pickFile()
+        composeRule.runOnIdle { sounds.finish(null) }
+
+        val error = composeRule.onNodeWithText(text(R.string.alarm_sound_add_failed))
+        error.assertIsDisplayed()
+        option(text(R.string.alarm_sound_phone)).assertIsSelected()
+        button(R.string.alarm_sound_add).assertIsDisplayed()
+
+        option(text(R.string.alarm_sound_silent)).performClick().assertIsSelected()
+        error.assertDoesNotExist()
+        button(R.string.action_close).performClick()
+        button(R.string.action_accept).assertIsEnabled()
+    }
+
+    @Test
+    fun errorWithTheListClosed_opensItAgain_andClosingItClearsTheError() {
+        setScreenWithFiles()
+        openSoundsOfANewAlarm()
+        button(R.string.alarm_sound_add).performClick()
+        pickFile()
+        button(R.string.action_close).performClick()
+
+        composeRule.runOnIdle { sounds.finish(null) }
+
+        val error = composeRule.onNodeWithText(text(R.string.alarm_sound_add_failed))
+        error.assertIsDisplayed()
+        button(R.string.action_close).performClick()
+        error.assertDoesNotExist()
+        button(R.string.alarm_sound).performClick()
+        error.assertDoesNotExist()
+    }
+
+    @Test
+    fun soundChosenWhileAdding_winsOverTheFile() {
+        val viewModel = setScreenWithFiles(alarms = listOf(bellsAlarm))
+        card(bellsAlarm).performClick()
+        button(R.string.alarm_sound).performScrollTo().performClick()
+        button(R.string.alarm_sound_add).performClick()
+        pickFile()
+
+        option(text(R.string.alarm_sound_silent)).performClick()
+        button(R.string.alarm_sound_add).assertIsDisplayed()
+        composeRule.runOnIdle { sounds.finish(song) }
+
+        option(text(R.string.alarm_sound_silent)).assertIsSelected()
+        button(R.string.action_close).performClick()
+        button(R.string.action_accept).performClick()
+        assertAlarms(viewModel, bellsAlarm.copy(isEnabled = true, sound = AlarmSound.Silent))
+    }
+
+    @Test
+    fun cancelWhileAdding_forgetsTheFile_alsoInTheNextWindow() {
+        val viewModel = setScreenWithFiles()
+        openSoundsOfANewAlarm()
+        button(R.string.alarm_sound_add).performClick()
+        pickFile()
+        button(R.string.action_close).performClick()
+
+        button(R.string.action_cancel).performClick()
+        assertNoWindow()
+        addButton().performClick()
+        composeRule.runOnIdle { sounds.finish(song) }
+
+        button(R.string.alarm_sound).assert(hasText(text(R.string.alarm_sound_phone)))
+        button(R.string.action_accept).assertIsEnabled()
+        composeRule.runOnIdle {
+            assertEquals(AddSoundState.None, viewModel.addSoundState.value)
+            assertEquals(emptyList<AlarmSound>(), samplePlayer.played)
+        }
+    }
+
+    @Test
+    fun phoneWithoutAFilePicker_showsTheError() {
+        filePicker.isAvailable = false
+        setScreenWithFiles()
+        openSoundsOfANewAlarm()
+
+        button(R.string.alarm_sound_add).performClick()
+
+        composeRule.onNodeWithText(text(R.string.alarm_sound_add_failed)).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(emptyList<String>(), sounds.requests) }
+    }
+
+    private fun openSoundsOfANewAlarm() {
+        addButton().performClick()
+        button(R.string.alarm_sound).performScrollTo().performClick()
+    }
+
+    /** What the user does in the picker. Null leaves it without choosing. */
+    private fun pickFile(uri: String? = FILE_URI) {
+        composeRule.runOnIdle { filePicker.pick(uri?.let(Uri::parse)) }
+    }
+
+    private fun isInSoundList(@StringRes name: Int) =
+        hasText(text(name)) and isInDialogWith(text(R.string.action_close))
+
+    private fun option(name: String) = composeRule.onNode(
+        isSelectable() and hasText(name) and isInDialogWith(text(R.string.action_close)),
+    )
+
+    /** The whole screen, with a picker and a repository of sounds that the test answers for. */
+    private fun setScreenWithFiles(alarms: List<Alarm> = emptyList()): AlarmsViewModel {
+        val viewModel = AlarmsViewModel(inMemoryRepository(alarms), sounds)
+        composeRule.setContent { ScreenWithFiles(viewModel) }
+        return viewModel
+    }
+
+    @Composable
+    private fun ScreenWithFiles(viewModel: AlarmsViewModel) {
+        CompositionLocalProvider(LocalActivityResultRegistryOwner provides filePicker) {
+            Screen(viewModel) { LocalTime.NOON }
+        }
+    }
+
     /** Deletes [alarm] from its window. */
     private fun delete(alarm: Alarm) {
         card(alarm).performClick()
@@ -1164,7 +1428,7 @@ class AlarmsScreenTest {
                 viewModel = viewModel,
                 settings = settings,
                 getCurrentTime = getCurrentTime,
-                samplePlayer = FakeSoundSamplePlayer(),
+                samplePlayer = samplePlayer,
                 permissions = permissions,
             )
         }
@@ -1310,8 +1574,64 @@ class AlarmsScreenTest {
     private fun text(@StringRes id: Int): String = context.getString(id)
 }
 
+private const val FILE_URI = "content://files/song"
+
+/** Stands for the phone's file picker, which is another app. */
+private class FakeFilePicker : ActivityResultRegistryOwner {
+
+    /** What was asked to the phone, once for each time that the picker opened. */
+    val intents = mutableListOf<Intent>()
+
+    var isAvailable = true
+
+    private var requestCode: Int? = null
+
+    override val activityResultRegistry = object : ActivityResultRegistry() {
+        override fun <I, O> onLaunch(
+            requestCode: Int,
+            contract: ActivityResultContract<I, O>,
+            input: I,
+            options: ActivityOptionsCompat?,
+        ) {
+            if (!isAvailable) throw ActivityNotFoundException()
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            intents += contract.createIntent(context, input)
+            this@FakeFilePicker.requestCode = requestCode
+        }
+    }
+
+    fun pick(uri: Uri?) {
+        val requestCode = checkNotNull(requestCode) { "The picker is not open" }
+        this.requestCode = null
+        activityResultRegistry.dispatchResult(requestCode, uri)
+    }
+}
+
+/** Adds one file at a time, when [finish] says so. */
+private class AddingSoundRepository : AlarmSoundRepository {
+
+    val requests = mutableListOf<String>()
+
+    private val added = mutableListOf<AlarmSound.Custom>()
+    private var result = CompletableDeferred<AlarmSound.Custom?>()
+
+    override suspend fun getSounds(): List<AlarmSound.Custom> = added.toList()
+
+    override suspend fun addSound(source: String): AlarmSound.Custom? {
+        requests += source
+        result = CompletableDeferred()
+        return result.await()?.also { added += it }
+    }
+
+    /** Null if the file cannot be added. */
+    fun finish(sound: AlarmSound.Custom?) {
+        result.complete(sound)
+    }
+}
+
 private object NoSounds : AlarmSoundRepository {
     override suspend fun getSounds(): List<AlarmSound.Custom> = emptyList()
+    override suspend fun addSound(source: String): AlarmSound.Custom? = null
 }
 
 /** Writes down each request to update or delete a label, because repeating one changes nothing. */
