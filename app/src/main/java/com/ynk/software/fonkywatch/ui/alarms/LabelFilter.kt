@@ -1,5 +1,8 @@
 package com.ynk.software.fonkywatch.ui.alarms
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -9,13 +12,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
@@ -28,6 +38,7 @@ internal fun LabelFilter(
     selectedLabel: String?,
     onLabelClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onLabelLongClick: ((String) -> Unit)? = null,
 ) {
     var isExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -57,6 +68,7 @@ internal fun LabelFilter(
                 label = label,
                 isSelected = label == selectedLabel,
                 onClick = { onLabelClick(label) },
+                onLongClick = onLabelLongClick?.let { { it(label) } },
             )
         }
     }
@@ -68,12 +80,13 @@ private fun LabelChip(
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
 ) {
     FilterChip(
         selected = isSelected,
         onClick = onClick,
         label = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        modifier = modifier,
+        modifier = if (onLongClick == null) modifier else modifier.editOnLongClick(onLongClick),
         leadingIcon = if (isSelected) {
             {
                 Icon(
@@ -86,6 +99,35 @@ private fun LabelChip(
             null
         },
     )
+}
+
+/** Needed because [FilterChip] has no long click. The release must not also click the chip. */
+@Composable
+private fun Modifier.editOnLongClick(onLongClick: () -> Unit): Modifier {
+    val currentOnLongClick by rememberUpdatedState(onLongClick)
+    val haptics = LocalHapticFeedback.current
+    val actionLabel = stringResource(R.string.label_edit_title)
+    return semantics {
+        onLongClick(label = actionLabel) {
+            currentOnLongClick()
+            true
+        }
+    }.pointerInput(Unit) {
+        awaitEachGesture {
+            // In the first pass only a list that was moving has consumed the touch, to stop there.
+            val down = awaitFirstDown(pass = PointerEventPass.Initial)
+            // Then the chip consumes it too, which must not cancel the long press.
+            awaitPointerEvent(PointerEventPass.Main)
+            if (awaitLongPressOrCancellation(down.id) != null) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                currentOnLongClick()
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+            }
+        }
+    }
 }
 
 /**
