@@ -28,4 +28,13 @@ interface LabelDao {
 
     @Query("DELETE FROM labels WHERE name_key = :key")
     suspend fun deleteByKey(key: String)
+
+    /** Deletes the labels that no alarm uses. */
+    @Query(
+        """
+        DELETE FROM labels
+        WHERE NOT EXISTS (SELECT 1 FROM alarms WHERE alarms.label_id = labels.id)
+        """,
+    )
+    suspend fun deleteUnused()
 }

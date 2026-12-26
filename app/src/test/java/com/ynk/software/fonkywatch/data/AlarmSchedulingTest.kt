@@ -318,7 +318,7 @@ class AlarmSchedulingTest {
 
     @Test
     fun rejectedLabelChange_schedulesAndCancelsNothing() = runTest {
-        repository.addLabel("Work")
+        repository.addAlarm(once.copy(label = "Work"))
         val on = repository.addAlarm(once.copy(label = "Gym")).id
         val off = repository.addAlarm(once.copy(label = "Gym")).id
         repository.setEnabled(off, enabled = false)
