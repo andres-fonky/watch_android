@@ -10,10 +10,12 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -113,16 +115,17 @@ class FonkyWatchAppTest {
     }
 
     @Test
-    fun labelOptions_areOnlyInTheMenuOfAlarms() {
+    fun editLabels_isOnlyInTheMenuOfAlarms_andNoMenuHasOtherOptions() {
         setApp()
 
         titles.forEach { title ->
             option(title).performClick()
             moreOptions().performClick()
             val count = if (title == R.string.alarms_title) 1 else 0
-            listOf(R.string.label_create, R.string.labels_edit).forEach { label ->
-                composeRule.onAllNodesWithText(text(label)).assertCountEquals(count)
-            }
+            composeRule.onAllNodesWithText(text(R.string.labels_edit)).assertCountEquals(count)
+            // The other one opens the settings.
+            composeRule.onAllNodes(hasClickAction() and hasAnyAncestor(isPopup()))
+                .assertCountEquals(count + 1)
             Espresso.pressBack()
         }
     }

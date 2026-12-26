@@ -8,7 +8,6 @@ import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
@@ -74,9 +73,8 @@ class MainActivityTest {
         waitForWindow(isDark = false)
 
         val activity = composeRule.activity
-        composeRule.onNodeWithContentDescription(activity.getString(R.string.more_options))
+        composeRule.onNodeWithContentDescription(activity.getString(R.string.alarms_add))
             .performClick()
-        composeRule.onNodeWithText(activity.getString(R.string.label_create)).performClick()
 
         val root = composeRule.onNode(isDialog()).fetchSemanticsNode().root as ViewRootForTest
         val window = (root.view.parent as DialogWindowProvider).window

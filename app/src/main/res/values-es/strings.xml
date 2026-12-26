@@ -44,7 +44,6 @@
     <string name="alarms_show_all_labels">Mostrar todas las etiquetas</string>
     <string name="alarms_show_fewer_labels">Mostrar menos etiquetas</string>
     <string name="more_options">Más opciones</string>
-    <string name="label_create">Crear etiqueta</string>
     <string name="label_exists">Esta etiqueta ya existe</string>
     <string name="labels_edit">Editar etiquetas</string>
     <string name="label_alarms_title">Alarmas con esta etiqueta</string>

@@ -5,6 +5,7 @@ import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.ynk.software.fonkywatch.data.NewAlarm
 import java.time.LocalTime
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -64,6 +65,22 @@ class AlarmDaoTest {
         dao.setEnabled(alarm.id, enabled = false, nextRingAt = null)
         assertEquals(alarm.copy(isEnabled = false), dao.getAlarm(alarm.id)?.alarm)
         assertEquals(other, dao.getAlarm(other.id)?.alarm)
+    }
+
+    @Test
+    fun deleteUnusedLabels_keepsTheOnesOfAnyAlarm() = runTest {
+        val labelDao = database.labelDao()
+        val (gym, _, work) = listOf("Gym", "Unused", "Work")
+            .map { labelDao.insert(LabelEntity(name = it)) }
+        insertAlarm(gym)
+        insertAlarm(gym)
+        val disabled = insertAlarm(work)
+        dao.setEnabled(disabled.id, enabled = false, nextRingAt = null)
+        insertAlarm()
+
+        labelDao.deleteUnused()
+
+        assertEquals(listOf("Gym", "Work"), labelDao.getNamesStream().first())
     }
 
     private suspend fun insertAlarm(labelId: Long? = null): AlarmEntity {

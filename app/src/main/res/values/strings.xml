@@ -49,7 +49,6 @@
     <string name="alarms_show_all_labels">Show all labels</string>
     <string name="alarms_show_fewer_labels">Show fewer labels</string>
     <string name="more_options">More options</string>
-    <string name="label_create">Create label</string>
     <string name="label_exists">This label already exists</string>
     <string name="labels_edit">Edit labels</string>
     <string name="label_alarms_title">Alarms with this label</string>

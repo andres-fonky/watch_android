@@ -525,75 +525,22 @@ class AlarmsScreenTest {
     }
 
     @Test
-    fun createLabel_addsAnUnselectedFilter_andOffersItInBothAlarmWindows() {
-        val viewModel = setScreenWithAlarms()
-        createLabelTitle().assertDoesNotExist()
-
-        openCreateLabel()
-        createLabelTitle().assertIsDisplayed()
-        createLabelItem().assertDoesNotExist()
-        setLabel("Gym")
-        button(R.string.action_accept).performClick()
-
-        assertNoWindow()
-        chip("Gym").assertIsDisplayed().assertIsNotSelected()
-        assertAlarms(viewModel, workAlarm, sportAlarm)
-        assertShownAlarms(workAlarm, sportAlarm)
-
-        addButton().performClick()
-        windowTitle().assertIsDisplayed()
-        windowChip("Gym").performScrollTo().assertIsDisplayed().assertIsNotSelected()
-        button(R.string.action_cancel).performClick()
-
-        card(workAlarm).performClick()
-        windowTitle(R.string.alarm_edit_title).assertIsDisplayed()
-        windowChip("Gym").performScrollTo().assertIsDisplayed().assertIsNotSelected()
-        windowChip("Work").assertIsSelected()
-    }
-
-    @Test
-    fun cancelWhileCreatingALabel_addsNothing() = assertCreatesNoLabel(
-        close = { button(R.string.action_cancel).performClick() },
-    )
-
-    @Test
-    fun backWhileCreatingALabel_addsNothing() = assertCreatesNoLabel(
-        close = {
-            // The field has focus from the start, so the first Back would only close the keyboard.
-            Espresso.closeSoftKeyboard()
-            Espresso.pressBack()
-        },
-    )
-
-    @Test
-    fun createLabelWindow_survivesRecreation() {
-        val viewModel = viewModelWithAlarms()
-        val restorationTester = StateRestorationTester(composeRule)
-        restorationTester.setContent { Screen(viewModel, getCurrentTime = { LocalTime.NOON }) }
-        openCreateLabel()
-        setLabel("Gym")
-
-        restorationTester.emulateSavedInstanceStateRestore()
-
-        createLabelTitle().assertIsDisplayed()
-        labelField().assert(hasText("Gym"))
-        button(R.string.action_accept).performClick()
-        assertNoWindow()
-        chip("Gym").assertIsDisplayed()
-    }
-
-    @Test
-    fun labelTypedInAnAlarm_isOfferedInTheNextWindow() {
+    fun labelTypedInAnAlarm_isAnUnselectedFilter_andOfferedInBothAlarmWindows() {
         setScreenWithAlarms()
         addButton().performClick()
         windowChip("Gym").assertDoesNotExist()
         setLabel("Gym")
         button(R.string.action_accept).performClick()
         assertNoWindow()
+        chip("Gym").assertIsDisplayed().assertIsNotSelected()
 
         addButton().performClick()
-
         windowChip("Gym").performScrollTo().assertIsDisplayed().assertIsNotSelected()
+        button(R.string.action_cancel).performClick()
+
+        card(workAlarm).performClick()
+        windowChip("Gym").performScrollTo().assertIsDisplayed().assertIsNotSelected()
+        windowChip("Work").assertIsSelected()
     }
 
     @Test
@@ -854,7 +801,7 @@ class AlarmsScreenTest {
     }
 
     @Test
-    fun deletingTheOnlyAlarm_showsNoAlarms_keepsItsLabel_andUndoBringsItBack() {
+    fun deletingTheOnlyAlarm_showsNoAlarmsNorItsLabel_andUndoBringsBothBack() {
         val viewModel = setScreenWithAlarms(alarms = listOf(bellsAlarm))
 
         delete(bellsAlarm)
@@ -862,13 +809,15 @@ class AlarmsScreenTest {
         assertNoWindow()
         assertAlarms(viewModel)
         composeRule.onNodeWithText(text(R.string.alarms_empty)).assertIsDisplayed()
-        chip("Sport").assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.alarms_no_labels)).assertIsDisplayed()
+        chip("Sport").assertDoesNotExist()
         deletedNotice().assertIsDisplayed()
 
         button(R.string.action_undo).performClick()
 
         assertAlarms(viewModel, bellsAlarm)
         assertShownAlarms(bellsAlarm)
+        chip("Sport").assertIsDisplayed().assertIsNotSelected()
         composeRule.onNodeWithText(text(R.string.alarms_empty)).assertDoesNotExist()
         deletedNotice().assertDoesNotExist()
     }
@@ -944,7 +893,6 @@ class AlarmsScreenTest {
         chooseOption(R.string.alarm_sound, R.string.alarm_sound_silent)
     }
 
-    /** Opens the window to create a label, types one and closes it with [close]. */
     @Test
     fun onlyANewAlarm_canAskForTheNotifications() {
         var added = 0
@@ -1000,7 +948,6 @@ class AlarmsScreenTest {
                     onAlarmEnabledChange = { _, _ -> },
                     onAlarmClick = {},
                     onAddAlarm = {},
-                    onCreateLabel = {},
                     onEditLabels = {},
                     onOpenSettings = {},
                     problem = AlarmProblem.NOTIFICATIONS,
@@ -1014,25 +961,6 @@ class AlarmsScreenTest {
 
         alarms = emptyList()
         composeRule.onNodeWithText(text(R.string.alarm_problem_notifications)).assertDoesNotExist()
-    }
-
-    private fun assertCreatesNoLabel(close: () -> Unit) {
-        val viewModel = setScreenWithAlarms()
-        val stateBefore = composeRule.runOnIdle { viewModel.uiState.value }
-        openCreateLabel()
-        setLabel("Gym")
-        labelField().assert(hasText("Gym"))
-
-        close()
-
-        assertNoWindow()
-        chip("Gym").assertDoesNotExist()
-        composeRule.runOnIdle { assertEquals(stateBefore, viewModel.uiState.value) }
-    }
-
-    private fun openCreateLabel() {
-        composeRule.onNodeWithContentDescription(text(R.string.more_options)).performClick()
-        createLabelItem().performClick()
     }
 
     /** Opens a window with [open], changes a day and the label and closes it with [close]. */
@@ -1129,7 +1057,10 @@ class AlarmsScreenTest {
         AlarmsViewModel(inMemoryRepository(alarms), NoSounds)
 
     private fun inMemoryRepository(alarms: List<Alarm> = listOf(sportAlarm, workAlarm)) =
-        InMemoryAlarmRepository(alarms = alarms, labels = listOf("Work", "Sport"))
+        InMemoryAlarmRepository(
+            alarms = alarms,
+            labels = listOf("Work", "Sport").filter { label -> alarms.any { it.label == label } },
+        )
 
     @Composable
     private fun Screen(
@@ -1178,7 +1109,6 @@ class AlarmsScreenTest {
                 onAlarmEnabledChange = onAlarmEnabledChange,
                 onAlarmClick = onAlarmClick,
                 onAddAlarm = onAddAlarm,
-                onCreateLabel = {},
                 onEditLabels = {},
                 onOpenSettings = {},
                 modifier = modifier,
@@ -1249,12 +1179,6 @@ class AlarmsScreenTest {
         composeRule.onNodeWithText(text(title))
 
     private fun deletedNotice() = composeRule.onNodeWithText(text(R.string.alarm_deleted))
-
-    /** The option of the menu, which has the same text as the title of the window it opens. */
-    private fun createLabelItem() = button(R.string.label_create)
-
-    private fun createLabelTitle() =
-        composeRule.onNode(isHeading() and hasText(text(R.string.label_create)))
 
     private fun labelsTitle() =
         composeRule.onNode(isHeading() and hasText(text(R.string.labels_edit)))
