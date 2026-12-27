@@ -161,5 +161,6 @@ class SettingsViewModelTest {
 
     private object NoSounds : AlarmSoundRepository {
         override suspend fun getSounds(): List<AlarmSound.Custom> = emptyList()
+        override suspend fun addSound(source: String): AlarmSound.Custom? = null
     }
 }

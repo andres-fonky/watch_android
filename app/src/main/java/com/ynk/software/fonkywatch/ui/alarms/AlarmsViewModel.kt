@@ -18,13 +18,16 @@ import com.ynk.software.fonkywatch.data.RoomAlarmRepository
 import com.ynk.software.fonkywatch.data.cleanLabel
 import com.ynk.software.fonkywatch.data.database.FonkyWatchDatabase
 import java.time.DayOfWeek
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -57,9 +60,22 @@ data class LabelAlarms(
     val sound: AlarmSound?,
 )
 
+/** How the file that the user chose as a sound is being added. */
+sealed interface AddSoundState {
+
+    data object None : AddSoundState
+
+    data object Adding : AddSoundState
+
+    /** [sound] is stored, and the window that asked for it has not taken it yet. */
+    data class Added(val sound: AlarmSound.Custom) : AddSoundState
+
+    data object Failed : AddSoundState
+}
+
 class AlarmsViewModel(
     private val repository: AlarmRepository,
-    soundRepository: AlarmSoundRepository,
+    private val soundRepository: AlarmSoundRepository,
 ) : ViewModel() {
 
     private data class Filter(val day: DayOfWeek? = null, val label: String? = null)
@@ -93,10 +109,22 @@ class AlarmsViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AlarmsUiState())
 
-    /** The phone's alarm sounds, read each time the window that offers them opens. */
+    /** Changes to read the sounds again. */
+    private val addedSoundCount = MutableStateFlow(0)
+
+    /**
+     * The added sounds and the phone's alarm sounds, read each time the window that offers them
+     * opens and each time that one is added.
+     */
     val phoneSounds: StateFlow<List<AlarmSound.Custom>> =
-        flow { emit(soundRepository.getSounds().distinctBy { it.uri }) }
+        addedSoundCount.map { soundRepository.getSounds().distinctBy { it.uri } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _addSoundState = MutableStateFlow<AddSoundState>(AddSoundState.None)
+
+    val addSoundState: StateFlow<AddSoundState> = _addSoundState.asStateFlow()
+
+    private var addSoundJob: Job? = null
 
     fun toggleDay(day: DayOfWeek) {
         filter.update { it.copy(day = if (it.day == day) null else day) }
@@ -173,6 +201,32 @@ class AlarmsViewModel(
             // If not, a new label with the same name would start selected.
             filter.update { if (it.label == name) it.copy(label = null) else it }
         }
+    }
+
+    /** Adds the file at [source], a content URI. Does nothing while another one is being added. */
+    fun addSound(source: String) {
+        if (_addSoundState.value == AddSoundState.Adding) return
+        _addSoundState.value = AddSoundState.Adding
+        addSoundJob = viewModelScope.launch {
+            val sound = soundRepository.addSound(source)
+            // After a cancellation, the state belongs to whoever comes next.
+            ensureActive()
+            if (sound != null) addedSoundCount.update { it + 1 }
+            _addSoundState.value =
+                if (sound == null) AddSoundState.Failed else AddSoundState.Added(sound)
+        }
+    }
+
+    /** Shows the error of [addSound] when no file could even be chosen. */
+    fun failAddSound() {
+        _addSoundState.value = AddSoundState.Failed
+    }
+
+    /** Cancels [addSound], or forgets its result, once it is taken or no longer wanted. */
+    fun clearAddSound() {
+        addSoundJob?.cancel()
+        addSoundJob = null
+        _addSoundState.value = AddSoundState.None
     }
 
     private fun clearFiltersThatHide(alarm: Alarm) {

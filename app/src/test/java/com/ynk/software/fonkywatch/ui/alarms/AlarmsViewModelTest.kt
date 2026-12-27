@@ -12,11 +12,15 @@ import com.ynk.software.fonkywatch.data.cleanLabel
 import com.ynk.software.fonkywatch.data.findLabel
 import java.time.DayOfWeek
 import java.time.LocalTime
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -24,6 +28,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,6 +41,8 @@ import org.junit.Test
 class AlarmsViewModelTest {
 
     private val repository = FakeAlarmRepository()
+    private val bells = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells")
+    private val song = AlarmSound.Custom(uri = "file:///alarm_sounds/song.mp3", name = "Song")
 
     @Before
     fun setMainDispatcher() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -724,6 +731,116 @@ class AlarmsViewModelTest {
         assertEquals(listOf(bells, birds, otherBells), viewModel.phoneSounds.value)
     }
 
+    @Test
+    fun addSound_goesFromAddingToAdded_andReadsTheSoundsAgain() = runTest {
+        val sounds = AddingSoundRepository(bells)
+        val viewModel = AlarmsViewModel(repository, sounds)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.phoneSounds.collect {}
+        }
+        assertEquals(AddSoundState.None, viewModel.addSoundState.value)
+
+        viewModel.addSound("content://files/1")
+        assertEquals(AddSoundState.Adding, viewModel.addSoundState.value)
+        assertEquals(listOf(bells), viewModel.phoneSounds.value)
+
+        sounds.finish("content://files/1", song)
+        assertEquals(AddSoundState.Added(song), viewModel.addSoundState.value)
+        assertEquals(listOf(song, bells), viewModel.phoneSounds.value)
+
+        viewModel.clearAddSound()
+        assertEquals(AddSoundState.None, viewModel.addSoundState.value)
+        assertEquals(listOf(song, bells), viewModel.phoneSounds.value)
+    }
+
+    @Test
+    fun fileThatCannotBeAdded_fails_andAnotherOneCanBeAddedAfterwards() = runTest {
+        val sounds = AddingSoundRepository(bells)
+        val viewModel = AlarmsViewModel(repository, sounds)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.phoneSounds.collect {}
+        }
+
+        viewModel.addSound("content://files/1")
+        sounds.finish("content://files/1", null)
+        assertEquals(AddSoundState.Failed, viewModel.addSoundState.value)
+        assertEquals(listOf(bells), viewModel.phoneSounds.value)
+
+        viewModel.addSound("content://files/2")
+        assertEquals(AddSoundState.Adding, viewModel.addSoundState.value)
+        sounds.finish("content://files/2", song)
+        assertEquals(AddSoundState.Added(song), viewModel.addSoundState.value)
+    }
+
+    @Test
+    fun secondAddSound_isIgnoredWhileTheFirstIsBeingAdded() = runTest {
+        val sounds = AddingSoundRepository()
+        val viewModel = AlarmsViewModel(repository, sounds)
+
+        viewModel.addSound("content://files/1")
+        viewModel.addSound("content://files/2")
+        assertEquals(listOf("content://files/1"), sounds.requests)
+
+        sounds.finish("content://files/1", song)
+        assertEquals(AddSoundState.Added(song), viewModel.addSoundState.value)
+        assertEquals(listOf("content://files/1"), sounds.requests)
+    }
+
+    @Test
+    fun clearAddSound_cancelsTheRunningCopy() = runTest {
+        val sounds = AddingSoundRepository()
+        val viewModel = AlarmsViewModel(repository, sounds)
+        viewModel.addSound("content://files/1")
+
+        viewModel.clearAddSound()
+
+        assertEquals(AddSoundState.None, viewModel.addSoundState.value)
+        assertEquals(listOf("content://files/1"), sounds.cancelled)
+    }
+
+    @Test
+    fun lateResultOfAClearedCopy_neverAppears_notEvenWhileAnotherIsBeingAdded() = runTest {
+        // This copy is in a step that cannot be interrupted, and returns after the cancellation.
+        val sounds = AddingSoundRepository(finishesWhenCancelled = true)
+        val viewModel = AlarmsViewModel(repository, sounds)
+        val states = mutableListOf<AddSoundState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.addSoundState.toList(states)
+        }
+
+        viewModel.addSound("content://files/1")
+        viewModel.clearAddSound()
+        viewModel.addSound("content://files/2")
+        sounds.finish("content://files/1", bells)
+        assertEquals(listOf("content://files/1"), sounds.returned)
+        assertEquals(AddSoundState.Adding, viewModel.addSoundState.value)
+
+        sounds.finish("content://files/2", song)
+        assertEquals(
+            listOf(
+                AddSoundState.None,
+                AddSoundState.Adding,
+                AddSoundState.None,
+                AddSoundState.Adding,
+                AddSoundState.Added(song),
+            ),
+            states,
+        )
+    }
+
+    @Test
+    fun failAddSound_showsTheErrorUntilItIsCleared() = runTest {
+        val sounds = AddingSoundRepository()
+        val viewModel = AlarmsViewModel(repository, sounds)
+
+        viewModel.failAddSound()
+        assertEquals(AddSoundState.Failed, viewModel.addSoundState.value)
+        assertEquals(emptyList<String>(), sounds.requests)
+
+        viewModel.clearAddSound()
+        assertEquals(AddSoundState.None, viewModel.addSoundState.value)
+    }
+
     /** A ViewModel whose state is being collected, as it is while the screen is visible. */
     private fun TestScope.collectedViewModel(): AlarmsViewModel {
         val viewModel = AlarmsViewModel(repository, FakeAlarmSoundRepository())
@@ -758,6 +875,48 @@ private class FakeAlarmSoundRepository(
     private vararg val sounds: AlarmSound.Custom,
 ) : AlarmSoundRepository {
     override suspend fun getSounds(): List<AlarmSound.Custom> = sounds.toList()
+    override suspend fun addSound(source: String): AlarmSound.Custom? = null
+}
+
+/**
+ * Adds each file when [finish] says so. With [finishesWhenCancelled], it returns the sound even if
+ * the caller was cancelled meanwhile.
+ */
+private class AddingSoundRepository(
+    private vararg val phoneSounds: AlarmSound.Custom,
+    private val finishesWhenCancelled: Boolean = false,
+) : AlarmSoundRepository {
+
+    val requests = mutableListOf<String>()
+    val cancelled = mutableListOf<String>()
+    val returned = mutableListOf<String>()
+
+    private val added = mutableListOf<AlarmSound.Custom>()
+    private val results = mutableMapOf<String, CompletableDeferred<AlarmSound.Custom?>>()
+
+    override suspend fun getSounds(): List<AlarmSound.Custom> = added + phoneSounds
+
+    override suspend fun addSound(source: String): AlarmSound.Custom? {
+        requests += source
+        val result = CompletableDeferred<AlarmSound.Custom?>().also { results[source] = it }
+        val sound = try {
+            if (finishesWhenCancelled) {
+                withContext(NonCancellable) { result.await() }
+            } else {
+                result.await()
+            }
+        } catch (e: CancellationException) {
+            cancelled += source
+            throw e
+        }
+        if (sound != null) added += sound
+        returned += source
+        return sound
+    }
+
+    fun finish(source: String, sound: AlarmSound.Custom?) {
+        results.getValue(source).complete(sound)
+    }
 }
 
 /** Emits no alarms until [alarms] has a value, like storage that is still loading. */

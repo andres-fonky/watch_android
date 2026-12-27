@@ -18,8 +18,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.ynk.software.fonkywatch.alarms.RingingService
 import com.ynk.software.fonkywatch.alarms.restoreAlarms
 import com.ynk.software.fonkywatch.data.AppSettings
+import com.ynk.software.fonkywatch.data.AppStart
 import com.ynk.software.fonkywatch.data.AppStyle
 import com.ynk.software.fonkywatch.data.RoomAlarmRepository
+import com.ynk.software.fonkywatch.data.deleteUnusedSounds
 import com.ynk.software.fonkywatch.ui.AppViewModel
 import com.ynk.software.fonkywatch.ui.FonkyWatchApp
 import com.ynk.software.fonkywatch.ui.StyledWindow
@@ -46,6 +48,7 @@ class MainActivity : AppCompatActivity() {
             restoreAlarms(applicationContext)
         }
         showRingingAlarms(rescheduling)
+        deleteUnusedSoundsOnce(savedInstanceState)
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             // Nothing is shown until the settings are known, or the wrong colours would flash.
@@ -75,6 +78,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Only for the first activity of the process, and not if it comes back with its state: later, an
+     * alarm that is being edited or that can be restored may have a sound that is not stored yet.
+     */
+    private fun deleteUnusedSoundsOnce(savedInstanceState: Bundle?) {
+        if (!appStart.isFresh(hasSavedState = savedInstanceState != null)) return
+        lifecycleScope.launch(Dispatchers.Default) { deleteUnusedSounds(applicationContext) }
+    }
+
     @Composable
     private fun StyledApp(settings: AppSettings) {
         LaunchedEffect(settings.style) { matchNextStartupWindow(settings.style) }
@@ -92,5 +104,10 @@ class MainActivity : AppCompatActivity() {
                 AppStyle.DARK -> UiModeManager.MODE_NIGHT_YES
             },
         )
+    }
+
+    private companion object {
+        /** For the whole process. */
+        val appStart = AppStart()
     }
 }

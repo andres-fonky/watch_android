@@ -113,6 +113,14 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun soundOfNewAlarms_offersNoFileToAdd() {
+        row(R.string.settings_new_alarm_sound).performClick()
+
+        option(text(R.string.alarm_sound_silent)).assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.alarm_sound_add)).assertDoesNotExist()
+    }
+
+    @Test
     fun blockedNotifications_areMentioned_onlyWithANotice() {
         val isShown = mutableListOf<Boolean>()
         listOf(

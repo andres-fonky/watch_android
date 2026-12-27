@@ -319,6 +319,8 @@ class LabelDialogTest {
         listOf(phoneSound, text(R.string.alarm_sound_silent), "Bells", "Birds").forEach {
             option(it).assertIsNotSelected()
         }
+        // Files are only added from an alarm.
+        composeRule.onNode(hasText(text(R.string.alarm_sound_add))).assertDoesNotExist()
 
         option("Birds").performClick().assertIsSelected()
         composeRule.runOnIdle {

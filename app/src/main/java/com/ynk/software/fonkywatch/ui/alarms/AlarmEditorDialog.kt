@@ -25,6 +25,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.NewAlarm
@@ -47,6 +49,10 @@ private val OptionListSaver = Saver<OptionList?, String>(
  * [initialDraft] and survives rotation; later changes to [initialDraft] are ignored.
  *
  * @param phoneSounds the sounds to offer after the phone's alarm sound and silence.
+ * @param addSoundState how a file is being added. An added sound is chosen at once.
+ * @param onAddSound is called to choose a file to add.
+ * @param onClearAddSound is called when the added sound is chosen, and when the file that is being
+ * added or the error is no longer wanted.
  * @param onAccept receives the finished draft, with its label cleaned.
  * @param onCancel is called by the button and by Back. A tap outside does nothing.
  * @param onDelete is called without a confirmation. Null, when creating, hides its button.
@@ -59,6 +65,9 @@ fun AlarmEditorDialog(
     phoneSounds: List<AlarmSound.Custom>,
     is24Hour: Boolean,
     samplePlayer: SoundSamplePlayer,
+    addSoundState: AddSoundState,
+    onAddSound: () -> Unit,
+    onClearAddSound: () -> Unit,
     onAccept: (NewAlarm) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
@@ -66,6 +75,23 @@ fun AlarmEditorDialog(
 ) {
     var draft by rememberSaveable(stateSaver = NewAlarmSaver) { mutableStateOf(initialDraft) }
     var openList by rememberSaveable(stateSaver = OptionListSaver) { mutableStateOf(null) }
+    // The list scrolls to it.
+    var addedSound by remember { mutableStateOf<AlarmSound?>(null) }
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(addSoundState) {
+        // Only the list of sounds explains the error, and it may have been closed meanwhile.
+        if (addSoundState == AddSoundState.Failed && openList == null) openList = OptionList.SOUND
+        if (addSoundState !is AddSoundState.Added) return@LaunchedEffect
+        val sound = addSoundState.sound
+        draft = draft.copy(sound = sound)
+        addedSound = sound
+        val isStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        if (openList == OptionList.SOUND && isStarted) samplePlayer.play(sound)
+        // Only once, or rotation would choose it again.
+        onClearAddSound()
+    }
+    val clearError = { if (addSoundState == AddSoundState.Failed) onClearAddSound() }
 
     EditorWindow(onDismiss = onCancel) {
         AlarmEditor(
@@ -79,6 +105,7 @@ fun AlarmEditorDialog(
             onAccept = { onAccept(draft.copy(label = draft.label?.let(::cleanLabel))) },
             onCancel = onCancel,
             modifier = modifier,
+            isAddingSound = addSoundState == AddSoundState.Adding,
             onDelete = onDelete,
         )
     }
@@ -88,15 +115,39 @@ fun AlarmEditorDialog(
             selectedSound = draft.sound,
             phoneSounds = phoneSounds,
             samplePlayer = samplePlayer,
-            onSelect = { draft = draft.copy(sound = it) },
-            onClose = { openList = null },
+            onSelect = {
+                draft = draft.copy(sound = it)
+                addedSound = null
+                // The last choice wins over a file that is still being added.
+                onClearAddSound()
+            },
+            onClose = {
+                openList = null
+                clearError()
+            },
+            scrollToSound = addedSound,
+            header = {
+                AddSoundSection(
+                    state = addSoundState,
+                    onClick = {
+                        // If not, adding the same sound again would not scroll to it.
+                        addedSound = null
+                        clearError()
+                        onAddSound()
+                    },
+                )
+            },
         )
         OptionList.VIBRATION -> OptionListDialog(
             title = stringResource(R.string.alarm_vibration),
             options = vibrationOptions(),
             selectedKey = draft.vibration.name,
             onSelect = { draft = draft.copy(vibration = it) },
-            onClose = { openList = null },
+            onClose = {
+                // A file that failed while this list covered the error.
+                val hasFailed = addSoundState == AddSoundState.Failed
+                openList = if (hasFailed) OptionList.SOUND else null
+            },
         )
         null -> Unit
     }
@@ -118,9 +169,17 @@ private fun AlarmEditor(
     onAccept: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    isAddingSound: Boolean = false,
     onDelete: (() -> Unit)? = null,
 ) {
-    EditorFrame(title = title, onAccept = onAccept, onCancel = onCancel, modifier = modifier) {
+    EditorFrame(
+        title = title,
+        onAccept = onAccept,
+        onCancel = onCancel,
+        modifier = modifier,
+        // The alarm would be saved with the sound from before.
+        isAcceptEnabled = !isAddingSound,
+    ) {
         val itemModifier = Modifier.padding(horizontal = 16.dp)
         DaySelector(
             selectedDays = draft.days,
@@ -151,7 +210,11 @@ private fun AlarmEditor(
         OptionButton(
             icon = R.drawable.ic_bell,
             name = stringResource(R.string.alarm_sound),
-            value = soundName(draft.sound),
+            value = if (isAddingSound) {
+                stringResource(R.string.alarm_sound_adding)
+            } else {
+                soundName(draft.sound)
+            },
             onClick = onSoundClick,
             modifier = itemModifier,
         )

@@ -18,10 +18,13 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -36,6 +39,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -72,6 +77,8 @@ class AlarmEditorDialogTest {
     private val birds = AlarmSound.Custom(uri = "content://sounds/2", name = "Birds")
     private val samplePlayer = FakeSoundSamplePlayer()
     private val accepted = mutableListOf<NewAlarm>()
+    private var addSoundState by mutableStateOf<AddSoundState>(AddSoundState.None)
+    private var addSoundRequests = 0
 
     @Test
     fun content_isInTheOrderOfTheDesign() {
@@ -404,6 +411,102 @@ class AlarmEditorDialogTest {
     }
 
     @Test
+    fun addButton_isAboveTheSounds_andATapAsksForAFile() {
+        setDialog()
+        button(R.string.alarm_sound).performScrollTo().performClick()
+
+        val add = button(R.string.alarm_sound_add).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val first = option(text(R.string.alarm_sound_phone)).getUnclippedBoundsInRoot()
+        assertTrue("$add is not above $first", add.bottom <= first.top)
+        button(R.string.alarm_sound_add).performClick()
+
+        composeRule.runOnIdle { assertEquals(1, addSoundRequests) }
+    }
+
+    @Test
+    fun whileAdding_theProgressReplacesTheButton_andAcceptIsDisabled() {
+        addSoundState = AddSoundState.Adding
+        setDialog()
+
+        button(R.string.action_accept).assertIsNotEnabled()
+        button(R.string.action_cancel).assertIsEnabled()
+        assertValue(R.string.alarm_sound, text(R.string.alarm_sound_adding))
+
+        button(R.string.alarm_sound).performScrollTo().performClick()
+        inSoundList(hasText(text(R.string.alarm_sound_adding))).assertIsDisplayed()
+        button(R.string.alarm_sound_add).assertDoesNotExist()
+
+        composeRule.runOnIdle { addSoundState = AddSoundState.None }
+        inSoundList(hasText(text(R.string.alarm_sound_adding))).assertDoesNotExist()
+        button(R.string.alarm_sound_add).assertIsDisplayed()
+        button(R.string.action_close).performClick()
+        assertAccepted(initialDraft)
+    }
+
+    @Test
+    fun addedSound_isBroughtIntoView_whenTheListOfSoundsArrivesLater() {
+        val song = AlarmSound.Custom(uri = "file:///song.mp3", name = "Song")
+        val others = List(30) { AlarmSound.Custom("content://sounds/$it", "Sound number $it") }
+        var sounds by mutableStateOf(others)
+        composeRule.setContent { Editor(phoneSounds = sounds) }
+        button(R.string.alarm_sound).performScrollTo().performClick()
+
+        composeRule.runOnIdle { addSoundState = AddSoundState.Added(song) }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { sounds = others + song }
+
+        option("Song").assertIsWhollyVisible().assertIsSelected()
+        composeRule.runOnIdle {
+            assertEquals(listOf<AlarmSound>(song), samplePlayer.played)
+            assertEquals(AddSoundState.None, addSoundState)
+        }
+    }
+
+    @Test
+    fun soundAddedWithTheListClosed_isChosenInSilence() {
+        val song = AlarmSound.Custom(uri = "file:///song.mp3", name = "Song")
+        addSoundState = AddSoundState.Adding
+        setDialog()
+
+        composeRule.runOnIdle { addSoundState = AddSoundState.Added(song) }
+
+        assertValue(R.string.alarm_sound, "Song")
+        assertAccepted(initialDraft.copy(sound = song))
+        composeRule.runOnIdle { assertTrue(samplePlayer.played.isEmpty()) }
+    }
+
+    @Test
+    fun addErrorBehindTheVibrations_isShownWhenTheyClose() {
+        addSoundState = AddSoundState.Adding
+        setDialog()
+        button(R.string.alarm_vibration).performScrollTo().performClick()
+
+        composeRule.runOnIdle { addSoundState = AddSoundState.Failed }
+        button(R.string.action_close).performClick()
+
+        composeRule.onNodeWithText(text(R.string.alarm_sound_add_failed)).assertIsDisplayed()
+    }
+
+    @Test
+    fun addError_onASmallPhoneWithLargeText_canBeRead_andLeavesRoomForTheSounds() {
+        addSoundState = AddSoundState.Failed
+        composeRule.setContent { SmallPhoneWithLargeText { Editor() } }
+
+        button(R.string.alarm_sound_add).performScrollTo().assertIsWhollyVisible()
+        button(R.string.action_close).assertIsWhollyVisible()
+        option(text(R.string.alarm_sound_phone)).assertIsWhollyVisible()
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Birds"))
+        option("Birds").assertIsWhollyVisible()
+
+        // It can be taller than its place, so its end is what must be reached.
+        val error = composeRule.onNodeWithText(text(R.string.alarm_sound_add_failed))
+        error.performScrollTo().assertIsDisplayed()
+        error.performTouchInput { swipeUp() }
+        val hidden = error.getUnclippedBoundsInRoot().bottom - error.getBoundsInRoot().bottom
+        assertTrue("$hidden of the error cannot be reached", hidden < 1.dp)
+    }
+
+    @Test
     fun delete_isNotOfferedWhenCreating() {
         setDialog()
 
@@ -443,6 +546,9 @@ class AlarmEditorDialogTest {
                 phoneSounds = phoneSounds,
                 is24Hour = is24Hour,
                 samplePlayer = samplePlayer,
+                addSoundState = addSoundState,
+                onAddSound = { addSoundRequests++ },
+                onClearAddSound = { addSoundState = AddSoundState.None },
                 onAccept = { accepted += it },
                 onCancel = {},
                 modifier = modifier,
@@ -478,6 +584,10 @@ class AlarmEditorDialogTest {
     private fun labelField() = composeRule.onNode(hasSetTextAction())
 
     private fun chip(label: String) = composeRule.onNode(isSelectable() and hasText(label))
+
+    /** The button of the window below can have the same text. */
+    private fun inSoundList(matcher: SemanticsMatcher) =
+        composeRule.onNode(matcher and isInDialogWith(text(R.string.action_close)))
 
     private fun option(name: String) = composeRule.onNode(isSelectable() and hasText(name))
 
