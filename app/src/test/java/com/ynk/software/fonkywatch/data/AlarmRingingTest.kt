@@ -263,7 +263,7 @@ class AlarmRingingTest {
         val snoozed = snoozed(once)
 
         val changes = LabelChanges(days = emptySet(), sound = AlarmSound.Silent)
-        assertTrue(repository.updateLabel("Gym", "Pool", changes))
+        assertNotNull(repository.updateLabel("Gym", "Pool", changes))
         repository.deleteLabel("Pool")
 
         assertRings(

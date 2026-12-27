@@ -81,7 +81,9 @@ import com.ynk.software.fonkywatch.ui.assertFillColor
 import com.ynk.software.fonkywatch.ui.theme.DarkColorScheme
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
@@ -103,6 +105,7 @@ class AlarmsScreenTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     private val samplePlayer = FakeSoundSamplePlayer()
+    private val ringToast = FakeRingToast()
     private val filePicker = FakeFilePicker()
     private val sounds = AddingSoundRepository()
     private val song = AlarmSound.Custom(uri = "file:///alarm_sounds/song.mp3", name = "Song")
@@ -1847,6 +1850,132 @@ class AlarmsScreenTest {
         assertEquals(positions.sorted(), positions)
     }
 
+    @Test
+    fun createdAlarm_showsItsToastOnce_notAgainAfterRecreation() {
+        val restorationTester = setRestorableScreen(viewModelWithDueTimes())
+
+        addButton().performClick()
+        button(R.string.action_accept).performClick()
+        assertToasts(ringsIn(minutes = 3))
+
+        restorationTester.emulateSavedInstanceStateRestore()
+        assertShownAlarms(workAlarm, workAlarm.copy(time = LocalTime.NOON), sportAlarm)
+        assertToasts(ringsIn(minutes = 3))
+    }
+
+    @Test
+    fun editedAndEnabledAlarms_showTheirToast() {
+        composeRule.setContent { Screen(viewModelWithDueTimes()) { LocalTime.NOON } }
+
+        card(workAlarm).performClick()
+        button(R.string.action_accept).performClick()
+        assertToasts(ringsIn(minutes = 1))
+
+        composeRule.onAllNodes(isToggleable())[1].performClick()
+        assertToasts(ringsIn(minutes = 1), ringsIn(minutes = 2))
+    }
+
+    @Test
+    fun withoutExactAlarms_thereIsNoToast() {
+        val viewModel = viewModelWithDueTimes()
+        val permissions = AlarmPermissions(problem = AlarmProblem.EXACT_ALARMS)
+        composeRule.setContent { Screen(viewModel, permissions = permissions) { LocalTime.NOON } }
+
+        addButton().performClick()
+        button(R.string.action_accept).performClick()
+
+        assertShownAlarms(workAlarm, workAlarm.copy(time = LocalTime.NOON), sportAlarm)
+        assertToasts()
+    }
+
+    @Test
+    fun turningOffAnAlarm_removesTheToast() {
+        composeRule.setContent { Screen(viewModelWithDueTimes()) { LocalTime.NOON } }
+
+        composeRule.onAllNodes(isToggleable())[0].performClick().assertIsOff()
+
+        assertToasts(TOAST_CANCELLED)
+    }
+
+    @Test
+    fun deletingAnAlarm_removesTheToast_andUndoShowsWhenItRings() {
+        composeRule.setContent { Screen(viewModelWithDueTimes()) { LocalTime.NOON } }
+
+        delete(workAlarm)
+        assertToasts(TOAST_CANCELLED)
+
+        button(R.string.action_undo).performClick()
+        assertToasts(TOAST_CANCELLED, ringsIn(minutes = 1))
+    }
+
+    @Test
+    fun deletingTheSelection_removesTheToast() {
+        composeRule.setContent { Screen(viewModelWithDueTimes()) { LocalTime.NOON } }
+        hold(workAlarm)
+
+        icon(R.string.action_delete).performClick()
+        assertToasts()
+        button(R.string.action_delete).performClick()
+
+        assertToasts(TOAST_CANCELLED)
+    }
+
+    @Test
+    fun alarmsTurnedOnFromTheirLabel_showTheNearest_andTurningThemOffRemovesTheToast() {
+        val viewModel = viewModelWithDueTimes(listOf(sportAlarm, workAlarm, bellsAlarm))
+        composeRule.setContent { Screen(viewModel) { LocalTime.NOON } }
+        openLabels()
+
+        switchLabelAlarms("Sport")
+        val next = ringsIn(minutes = 2, sentence = R.string.next_alarm_rings_in)
+        assertToasts(next)
+
+        switchLabelAlarms("Sport")
+        assertToasts(next, TOAST_CANCELLED)
+    }
+
+    @Test
+    fun oneAlarmTurnedOnFromItsLabel_showsTheUsualToast() {
+        composeRule.setContent { Screen(viewModelWithDueTimes()) { LocalTime.NOON } }
+        openLabels()
+
+        switchLabelAlarms("Sport")
+
+        assertToasts(ringsIn(minutes = 2))
+    }
+
+    private fun switchLabelAlarms(label: String) {
+        openLabel(label)
+        labelAlarmsSwitch().performScrollTo().performClick()
+        button(R.string.action_accept).performClick()
+        assertNoWindow()
+    }
+
+    /** Each alarm rings as many minutes after [NOW] as its id says, also the next new one. */
+    private fun viewModelWithDueTimes(
+        alarms: List<Alarm> = listOf(sportAlarm, workAlarm),
+    ): AlarmsViewModel {
+        val repository = inMemoryRepository(alarms)
+        repository.dueTimes = (1L..alarms.size + 1).associateWith { id ->
+            NOW.plus(id, ChronoUnit.MINUTES).toEpochMilli()
+        }
+        return AlarmsViewModel(repository, NoSounds)
+    }
+
+    private fun ringsIn(
+        minutes: Int,
+        @StringRes sentence: Int = R.string.alarm_rings_in,
+    ): String {
+        val time = context.resources
+            .getQuantityString(R.plurals.settings_minutes, minutes, minutes)
+        return context.getString(sentence, time)
+    }
+
+    /** Checks everything that was asked to the toast, in order. */
+    private fun assertToasts(vararg expected: String) {
+        composeRule.runOnIdle { assertEquals(expected.toList(), ringToast.events) }
+    }
+
     private fun clickInOneFrame(vararg nodes: SemanticsNodeInteraction) {
         val clicks = nodes.map {
             requireNotNull(it.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
@@ -1884,6 +2013,8 @@ class AlarmsScreenTest {
                 getCurrentTime = getCurrentTime,
                 samplePlayer = samplePlayer,
                 permissions = permissions,
+                ringToast = ringToast,
+                getCurrentInstant = { NOW },
             )
         }
     }
@@ -2037,6 +2168,24 @@ class AlarmsScreenTest {
 
 private const val FILE_URI = "content://files/song"
 
+private const val TOAST_CANCELLED = "cancelled"
+
+private val NOW: Instant = Instant.parse("2026-07-15T12:00:00Z")
+
+/** Writes down the texts shown, and [TOAST_CANCELLED] for each time that it was cancelled. */
+private class FakeRingToast : RingToast {
+
+    val events = mutableListOf<String>()
+
+    override fun show(text: String) {
+        events += text
+    }
+
+    override fun cancel() {
+        events += TOAST_CANCELLED
+    }
+}
+
 /** Stands for the phone's file picker, which is another app. */
 private class FakeFilePicker : ActivityResultRegistryOwner {
 
@@ -2119,7 +2268,7 @@ private class RequestsRepository(
         name: String,
         newName: String,
         changes: LabelChanges,
-    ): Boolean {
+    ): List<Long>? {
         requests += "$name to $newName"
         return repository.updateLabel(name, newName, changes)
     }

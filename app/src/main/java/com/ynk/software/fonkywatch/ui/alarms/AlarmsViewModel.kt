@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
  * @property labelAlarms what the alarms of each label share, with the same labels and alarms as
  * [alarmCounts].
  * @property deletedAlarm the last deleted alarm, while it can still be brought back.
+ * @property scheduledRing what the last change scheduled, until the user is told.
  */
 data class AlarmsUiState(
     val alarms: List<Alarm> = emptyList(),
@@ -51,7 +52,17 @@ data class AlarmsUiState(
     val alarmCounts: Map<String, Int> = emptyMap(),
     val labelAlarms: Map<String, LabelAlarms> = emptyMap(),
     val deletedAlarm: DeletedAlarm? = null,
+    val scheduledRing: ScheduledRing? = null,
 )
+
+/**
+ * A ring to tell the user about. Not a data class: two changes can schedule the same time, and a
+ * `StateFlow` would drop the second one if they were equal.
+ *
+ * @property dueAt when it rings, in epoch milliseconds.
+ * @property isNextOfSeveral whether it is the nearest of several alarms scheduled at once.
+ */
+class ScheduledRing(val dueAt: Long, val isNextOfSeveral: Boolean = false)
 
 /** The values that all the alarms of a label share. Null means that they differ. */
 data class LabelAlarms(
@@ -84,12 +95,18 @@ class AlarmsViewModel(
 
     private val deletedAlarm = MutableStateFlow<DeletedAlarm?>(null)
 
+    private val scheduledRing = MutableStateFlow<ScheduledRing?>(null)
+
+    /** Only the last change may set [scheduledRing], even if an earlier one ends after it. */
+    private var lastRingChange = 0
+
     val uiState: StateFlow<AlarmsUiState> = combine(
         repository.getAlarmsStream(),
         repository.getLabelsStream(),
         filter,
         deletedAlarm,
-    ) { alarms, labels, filter, deletedAlarm ->
+        scheduledRing,
+    ) { alarms, labels, filter, deletedAlarm, scheduledRing ->
         // A label that no longer exists has no chip to clear it, so it must not filter.
         val selectedLabel = filter.label?.takeIf { it in labels }
         val alarmsByLabel = alarms.groupByLabel()
@@ -106,6 +123,7 @@ class AlarmsViewModel(
             alarmCounts = alarmsByLabel.mapValues { (_, alarms) -> alarms.size },
             labelAlarms = alarmsByLabel.mapValues { (_, alarms) -> alarms.sharedValues() },
             deletedAlarm = deletedAlarm,
+            scheduledRing = scheduledRing,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AlarmsUiState())
 
@@ -136,8 +154,11 @@ class AlarmsViewModel(
 
     /** Adds [alarm] and clears the filters that would hide it. */
     fun addAlarm(alarm: NewAlarm) {
+        val change = ++lastRingChange
         viewModelScope.launch {
-            clearFiltersThatHide(repository.addAlarm(alarm))
+            val added = repository.addAlarm(alarm)
+            clearFiltersThatHide(added)
+            announceRing(change, added.id)
         }
     }
 
@@ -146,13 +167,21 @@ class AlarmsViewModel(
      * the filters that would hide it. Does nothing if the alarm no longer exists.
      */
     fun updateAlarm(id: Long, alarm: NewAlarm) {
+        val change = ++lastRingChange
         viewModelScope.launch {
-            repository.updateAlarm(id, alarm)?.let(::clearFiltersThatHide)
+            val updated = repository.updateAlarm(id, alarm) ?: return@launch
+            clearFiltersThatHide(updated)
+            announceRing(change, id)
         }
     }
 
     fun setAlarmEnabled(id: Long, enabled: Boolean) {
-        viewModelScope.launch { repository.setEnabled(id, enabled) }
+        if (!enabled) dropScheduledRing()
+        val change = if (enabled) ++lastRingChange else lastRingChange
+        viewModelScope.launch {
+            repository.setEnabled(id, enabled)
+            if (enabled) announceRing(change, id)
+        }
     }
 
     /**
@@ -160,6 +189,7 @@ class AlarmsViewModel(
      * Until the next one is deleted, [undoDelete] restores it.
      */
     fun deleteAlarm(id: Long) {
+        dropScheduledRing()
         viewModelScope.launch {
             repository.deleteAlarm(id)?.let { deletedAlarm.value = it }
             clearLabelFilterIfGone()
@@ -171,6 +201,7 @@ class AlarmsViewModel(
      * them. It cannot be undone, but [undoDelete] still restores the last one of [deleteAlarm].
      */
     fun deleteAlarms(ids: Set<Long>) {
+        dropScheduledRing()
         viewModelScope.launch {
             repository.deleteAlarms(ids)
             clearLabelFilterIfGone()
@@ -192,8 +223,11 @@ class AlarmsViewModel(
     fun undoDelete() {
         // Taken at once, so that a quick second tap finds nothing to restore.
         val deleted = deletedAlarm.getAndUpdate { null } ?: return
+        val change = ++lastRingChange
         viewModelScope.launch {
-            repository.restoreAlarm(deleted)?.let(::clearFiltersThatHide)
+            val restored = repository.restoreAlarm(deleted) ?: return@launch
+            clearFiltersThatHide(restored)
+            announceRing(change, restored.id)
         }
     }
 
@@ -203,13 +237,26 @@ class AlarmsViewModel(
     }
 
     /**
+     * Forgets [ring], so that the user is told only once. Returns false if it no longer counts,
+     * because a later change replaced it or turned an alarm off. Then it must not be shown.
+     */
+    fun forgetScheduledRing(ring: ScheduledRing): Boolean = scheduledRing.compareAndSet(ring, null)
+
+    /**
      * Renames the label [name], also in its alarms, and applies [changes] to them. If it is the
      * selected filter, it stays selected.
      */
     fun updateLabel(name: String, newName: String, changes: LabelChanges = LabelChanges()) {
+        if (changes.isEnabled == false) dropScheduledRing()
+        // A new name or sound schedules nothing, so it must not silence the change before.
+        val schedules = changes.isEnabled != null || changes.days != null
+        val change = if (schedules) ++lastRingChange else lastRingChange
         viewModelScope.launch {
-            if (repository.updateLabel(name, newName, changes)) {
-                filter.update { if (it.label == name) it.copy(label = cleanLabel(newName)) else it }
+            val dueTimes = repository.updateLabel(name, newName, changes) ?: return@launch
+            filter.update { if (it.label == name) it.copy(label = cleanLabel(newName)) else it }
+            val nearest = dueTimes.minOrNull()
+            if (nearest != null && change == lastRingChange) {
+                scheduledRing.value = ScheduledRing(nearest, isNextOfSeveral = dueTimes.size > 1)
             }
         }
     }
@@ -247,6 +294,18 @@ class AlarmsViewModel(
         addSoundJob?.cancel()
         addSoundJob = null
         _addSoundState.value = AddSoundState.None
+    }
+
+    /** Reads when the alarm [id] rings and sets [scheduledRing], unless there is a later change. */
+    private suspend fun announceRing(change: Int, id: Long) {
+        val dueAt = repository.getNextRingAt(id) ?: return
+        if (change == lastRingChange) scheduledRing.value = ScheduledRing(dueAt)
+    }
+
+    /** Also for the changes that have not ended yet. */
+    private fun dropScheduledRing() {
+        lastRingChange++
+        scheduledRing.value = null
     }
 
     /** If not, a new label with the same name would start selected. */

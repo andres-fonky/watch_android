@@ -11,6 +11,12 @@ interface AlarmRepository {
     fun getLabelsStream(): Flow<List<String>>
 
     /**
+     * When the alarm with this [id] rings next, in epoch milliseconds, without the day that the
+     * user skipped. Null if it is off or does not exist.
+     */
+    suspend fun getNextRingAt(id: Long): Long?
+
+    /**
      * Stores [alarm], enabled and with a new id, and returns it as stored. Its label goes through
      * [cleanLabel]. If the label exists, ignoring case, it is reused as written; if not, it is added.
      */
@@ -57,14 +63,17 @@ interface AlarmRepository {
     /**
      * Changes the label [name] to [newName], after [cleanLabel], also in the alarms that use it,
      * and applies [changes] to those alarms. The two names can be the same.
+     * Returns when the alarms that this scheduled ring next, in epoch milliseconds and in no
+     * particular order: those that it turned on, and those that were on and have new days. The ones
+     * that were on with the same days are not in it, so it can be empty.
      * If [newName] is blank or belongs to another label, ignoring case, or if [name] does not
-     * exist, it changes nothing, not even the alarms, and returns false.
+     * exist, it changes nothing, not even the alarms, and returns null.
      */
     suspend fun updateLabel(
         name: String,
         newName: String,
         changes: LabelChanges = LabelChanges(),
-    ): Boolean
+    ): List<Long>?
 
     /** Deletes the label [name], if it exists. Its alarms stay, without a label. */
     suspend fun deleteLabel(name: String)

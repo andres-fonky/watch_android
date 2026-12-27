@@ -88,6 +88,21 @@
     <string name="alarm_create_title">Create alarm</string>
     <string name="alarm_edit_title">Edit alarm</string>
     <string name="alarm_deleted">Alarm deleted</string>
+    <!-- Shown for a moment after a change. %1$s is the time left, such as "7 hours and 5 minutes". -->
+    <string name="alarm_rings_in">The alarm will ring in %1$s</string>
+    <!-- After turning on several alarms at once: the time left until the nearest one. -->
+    <string name="next_alarm_rings_in">The next alarm will ring in %1$s</string>
+    <!-- The days, hours and minutes that are left, without those that are zero. -->
+    <string name="duration_two_parts">%1$s and %2$s</string>
+    <string name="duration_three_parts">%1$s, %2$s and %3$s</string>
+    <plurals name="duration_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="duration_hours">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
     <string name="alarm_label">Label</string>
     <string name="alarm_sound">Sound</string>
     <string name="alarm_sound_phone">Phone\'s alarm sound</string>

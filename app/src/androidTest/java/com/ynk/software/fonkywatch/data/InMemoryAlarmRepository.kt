@@ -16,11 +16,20 @@ class InMemoryAlarmRepository(
     /** One state, so that alarms and labels always change together. */
     private val state = MutableStateFlow(State(alarms, labels))
 
+    /**
+     * When each alarm rings next, by its id, for as long as the alarm exists and is on. An alarm
+     * that is not in it has no due time, as if it was off.
+     */
+    var dueTimes: Map<Long, Long> = emptyMap()
+
     override fun getAlarmsStream(): Flow<List<Alarm>> =
         state.map { it.alarms }.distinctUntilChanged()
 
     override fun getLabelsStream(): Flow<List<String>> =
         state.map { it.labels }.distinctUntilChanged()
+
+    override suspend fun getNextRingAt(id: Long): Long? =
+        state.value.alarms.find { it.id == id && it.isEnabled }?.let { dueTimes[it.id] }
 
     override suspend fun addAlarm(alarm: NewAlarm): Alarm =
         state.updateAndGet { it.plus(alarm) }.alarms.last()
@@ -70,11 +79,14 @@ class InMemoryAlarmRepository(
         name: String,
         newName: String,
         changes: LabelChanges,
-    ): Boolean {
+    ): List<Long>? {
         while (true) {
             val before = state.value
-            val after = before.updateLabel(name, newName, changes) ?: return false
-            if (state.compareAndSet(before, after)) return true
+            val after = before.updateLabel(name, newName, changes) ?: return null
+            if (state.compareAndSet(before, after)) {
+                return after.alarms.newlyScheduledSince(before.alarms)
+                    .mapNotNull { dueTimes[it.id] }
+            }
         }
     }
 
@@ -209,6 +221,11 @@ class InMemoryAlarmRepository(
         fun List<String>.with(label: DeletedLabel): List<String> =
             toMutableList().apply { add(label.position.coerceIn(0, size), label.name) }
     }
+}
+
+/** The alarms that are on and were not on with the same days in [before]. */
+private fun List<Alarm>.newlyScheduledSince(before: List<Alarm>): List<Alarm> = filter { alarm ->
+    alarm.isEnabled && before.none { it.id == alarm.id && it.isEnabled && it.days == alarm.days }
 }
 
 private fun Alarm.with(changes: LabelChanges): Alarm = copy(

@@ -85,6 +85,20 @@
     <string name="alarm_create_title">Crear alarma</string>
     <string name="alarm_edit_title">Editar alarma</string>
     <string name="alarm_deleted">Alarma eliminada</string>
+    <string name="alarm_rings_in">La alarma sonará en %1$s</string>
+    <string name="next_alarm_rings_in">La próxima alarma sonará en %1$s</string>
+    <string name="duration_two_parts">%1$s y %2$s</string>
+    <string name="duration_three_parts">%1$s, %2$s y %3$s</string>
+    <plurals name="duration_days">
+        <item quantity="one">%d día</item>
+        <item quantity="many">%d de días</item>
+        <item quantity="other">%d días</item>
+    </plurals>
+    <plurals name="duration_hours">
+        <item quantity="one">%d hora</item>
+        <item quantity="many">%d de horas</item>
+        <item quantity="other">%d horas</item>
+    </plurals>
     <string name="alarm_label">Etiqueta</string>
     <string name="alarm_sound">Sonido</string>
     <string name="alarm_sound_phone">Sonido del móvil</string>
