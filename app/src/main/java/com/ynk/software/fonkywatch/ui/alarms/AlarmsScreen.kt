@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -56,10 +57,14 @@ import com.ynk.software.fonkywatch.ui.components.MoreOptionsMenu
 import com.ynk.software.fonkywatch.ui.components.TitledScreen
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
-/** @param getCurrentTime a function, not a `Clock`, which would keep the time zone it started with. */
+/**
+ * @param getCurrentTime a function, not a `Clock`, which would keep the time zone it started with.
+ * @param getCurrentInstant the moment from which the time until a ring is counted.
+ */
 @Composable
 fun AlarmsScreen(
     onOpenSettings: () -> Unit,
@@ -69,6 +74,8 @@ fun AlarmsScreen(
     getCurrentTime: () -> LocalTime = LocalTime::now,
     samplePlayer: SoundSamplePlayer = rememberSoundSamplePlayer(),
     permissions: AlarmPermissions = rememberAlarmPermissions(settings.hasAskedNotifications),
+    ringToast: RingToast = rememberRingToast(),
+    getCurrentInstant: () -> Instant = Instant::now,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val is24Hour = settings.alarmsTimeFormat.is24Hour(isPhone24Hour = isPhone24Hour())
@@ -117,6 +124,16 @@ fun AlarmsScreen(
         }
     }
 
+    val resources = LocalResources.current
+    LaunchedEffect(uiState.scheduledRing) {
+        val ring = uiState.scheduledRing ?: return@LaunchedEffect
+        val isCurrent = viewModel.forgetScheduledRing(ring)
+        // Without that permission it will not ring, as the screen already says.
+        if (isCurrent && permissions.problem != AlarmProblem.EXACT_ALARMS) {
+            resources.scheduledRingText(ring, getCurrentInstant())?.let(ringToast::show)
+        }
+    }
+
     // Keeps the scroll of the alarms while the labels are on screen.
     val stateHolder = rememberSaveableStateHolder()
     if (isShowingLabels) {
@@ -138,7 +155,11 @@ fun AlarmsScreen(
                 now = rememberCurrentTime(getCurrentTime),
                 onDayClick = viewModel::toggleDay,
                 onLabelClick = viewModel::toggleLabel,
-                onAlarmEnabledChange = viewModel::setAlarmEnabled,
+                onAlarmEnabledChange = { id, enabled ->
+                    // Here, because the ViewModel has already forgotten the ring on screen.
+                    if (!enabled) ringToast.cancel()
+                    viewModel.setAlarmEnabled(id, enabled)
+                },
                 onAlarmClick = { alarm ->
                     when {
                         isWindowOpen() -> Unit
@@ -193,6 +214,7 @@ fun AlarmsScreen(
                 editedLabel?.let { name ->
                     editedLabel = null
                     if (newName != name || changes != LabelChanges()) {
+                        if (changes.isEnabled == false) ringToast.cancel()
                         viewModel.updateLabel(name, newName, changes)
                     }
                 }
@@ -215,7 +237,10 @@ fun AlarmsScreen(
             SelectionWindow.DELETE -> DeleteAlarmsDialog(
                 count = getSelection().size,
                 onConfirm = {
-                    takeSelection().takeIf { it.isNotEmpty() }?.let(viewModel::deleteAlarms)
+                    takeSelection().takeIf { it.isNotEmpty() }?.let { ids ->
+                        ringToast.cancel()
+                        viewModel.deleteAlarms(ids)
+                    }
                 },
                 onCancel = { selectionWindow = null },
             )
@@ -273,6 +298,7 @@ fun AlarmsScreen(
                 {
                     openEditor?.alarmId?.let { alarmId ->
                         closeEditor()
+                        ringToast.cancel()
                         viewModel.deleteAlarm(alarmId)
                     }
                 }

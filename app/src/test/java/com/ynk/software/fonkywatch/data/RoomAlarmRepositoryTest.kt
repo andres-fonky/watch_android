@@ -20,11 +20,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -432,7 +430,7 @@ class RoomAlarmRepositoryTest {
         val gym = repository.addAlarm(gymAlarm)
         val work = repository.addAlarm(NewAlarm(LocalTime.NOON, label = "Work"))
 
-        assertTrue(repository.updateLabel("Gym", "  Swimming   pool "))
+        assertNotNull(repository.updateLabel("Gym", "  Swimming   pool "))
 
         assertEquals(listOf("Swimming pool", "Work"), labels())
         assertEquals(listOf(gym.copy(label = "Swimming pool"), work), alarms())
@@ -446,7 +444,7 @@ class RoomAlarmRepositoryTest {
     fun updateLabel_canChangeOnlyTheCase() = runTest {
         repository.addAlarm(gymAlarm.copy(label = "música"))
 
-        assertTrue(repository.updateLabel("música", "Música"))
+        assertNotNull(repository.updateLabel("música", "Música"))
 
         assertEquals(listOf("Música"), labels())
     }
@@ -456,9 +454,9 @@ class RoomAlarmRepositoryTest {
         repository.addAlarm(gymAlarm)
         repository.addAlarm(gymAlarm.copy(label = "Work"))
 
-        assertFalse(repository.updateLabel("Gym", "  "))
-        assertFalse(repository.updateLabel("Gym", "WORK"))
-        assertFalse(repository.updateLabel("Pool", "Sea"))
+        assertNull(repository.updateLabel("Gym", "  "))
+        assertNull(repository.updateLabel("Gym", "WORK"))
+        assertNull(repository.updateLabel("Pool", "Sea"))
 
         assertEquals(listOf("Gym", "Work"), labels())
     }
@@ -471,11 +469,11 @@ class RoomAlarmRepositoryTest {
         val withoutLabel = repository.addAlarm(NewAlarm(LocalTime.NOON))
         repository.setEnabled(second.id, enabled = false)
 
-        assertTrue(repository.updateLabel("Gym", "Gym", LabelChanges(isEnabled = false)))
+        assertNotNull(repository.updateLabel("Gym", "Gym", LabelChanges(isEnabled = false)))
         val off = listOf(first, second).map { it.copy(isEnabled = false) }
         assertEquals(off + work + withoutLabel, alarms())
 
-        assertTrue(repository.updateLabel("Gym", "Gym", LabelChanges(isEnabled = true)))
+        assertNotNull(repository.updateLabel("Gym", "Gym", LabelChanges(isEnabled = true)))
         assertEquals(listOf(first, second, work, withoutLabel), alarms())
         assertEquals(listOf("Gym", "Work"), labels())
     }
@@ -509,7 +507,7 @@ class RoomAlarmRepositoryTest {
         val days = setOf(DayOfWeek.FRIDAY)
 
         val changes = LabelChanges(isEnabled = true, days = days, sound = AlarmSound.Silent)
-        assertTrue(repository.updateLabel("gym", " Pool ", changes))
+        assertNotNull(repository.updateLabel("gym", " Pool ", changes))
 
         val expected = listOf(on, off).map {
             it.copy(label = "Pool", isEnabled = true, days = days, sound = AlarmSound.Silent)
@@ -527,9 +525,9 @@ class RoomAlarmRepositoryTest {
             sound = AlarmSound.Silent,
         )
 
-        assertFalse(repository.updateLabel("Gym", "  ", changes))
-        assertFalse(repository.updateLabel("Gym", "WORK", changes))
-        assertFalse(repository.updateLabel("Unknown", "Pool", changes))
+        assertNull(repository.updateLabel("Gym", "  ", changes))
+        assertNull(repository.updateLabel("Gym", "WORK", changes))
+        assertNull(repository.updateLabel("Unknown", "Pool", changes))
 
         assertEquals(listOf(on, off) + others, alarms())
         assertEquals(listOf("Gym", "Work"), labels())

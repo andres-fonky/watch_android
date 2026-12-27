@@ -15,9 +15,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -326,13 +325,75 @@ class AlarmSchedulingTest {
 
         listOf(true, false).forEach { enabled ->
             val changes = LabelChanges(isEnabled = enabled, days = weekly.days)
-            assertFalse(repository.updateLabel("Gym", "Work", changes))
-            assertFalse(repository.updateLabel("Gym", " ", changes))
-            assertFalse(repository.updateLabel("Unknown", "Pool", changes))
+            assertNull(repository.updateLabel("Gym", "Work", changes))
+            assertNull(repository.updateLabel("Gym", " ", changes))
+            assertNull(repository.updateLabel("Unknown", "Pool", changes))
         }
 
         assertScheduled(on, today)
         assertNotScheduled(off)
+    }
+
+    @Test
+    fun nextRingAt_isTheStoredOne_andNullIfTheAlarmIsOffOrMissing() = runTest {
+        val id = repository.addAlarm(once).id
+        // It is due already, so that calculating its time again would move it.
+        now = at("2026-07-15T07:00:01")
+        assertEquals(today, repository.getNextRingAt(id))
+
+        repository.setEnabled(id, enabled = false)
+        assertNull(repository.getNextRingAt(id))
+        assertNull(repository.getNextRingAt(99))
+    }
+
+    @Test
+    fun nextRingAt_afterUndoingADelete_isNotOnTheSkippedDay() = runTest {
+        val id = repository.addAlarm(weekly).id
+        repository.skipRing(id, today)
+
+        val deleted = delete(id)
+        assertNull(repository.getNextRingAt(id))
+
+        repository.restoreAlarm(deleted)
+        assertEquals(nextWeek, repository.getNextRingAt(id))
+    }
+
+    @Test
+    fun changingALabel_returnsTheDueTimesOfTheAlarmsItTurnsOn() = runTest {
+        repository.addAlarm(once.copy(label = "Gym"))
+        val offIds = listOf(once, weekly).map { repository.addAlarm(it.copy(label = "Gym")).id }
+        val work = repository.addAlarm(once.copy(label = "Work")).id
+        (offIds + work).forEach { repository.setEnabled(it, enabled = false) }
+        now = at("2026-07-15T07:00:01")
+
+        val changes = LabelChanges(isEnabled = true)
+        val dueTimes = repository.updateLabel("Gym", "Gym", changes)
+
+        assertEquals(listOf(tomorrow, nextWeek), dueTimes?.sorted())
+        // Now they are all on already.
+        assertEquals(emptyList<Long>(), repository.updateLabel("Gym", "Gym", changes))
+    }
+
+    @Test
+    fun changingTheDaysOfALabel_returnsTheDueTimesOfTheEnabledAlarmsWithOtherDays() = runTest {
+        repository.addAlarm(once.copy(label = "Gym"))
+        repository.addAlarm(weekly.copy(label = "Gym"))
+        val off = repository.addAlarm(once.copy(label = "Gym")).id
+        repository.setEnabled(off, enabled = false)
+        now = at("2026-07-15T07:00:01")
+
+        val dueTimes = repository.updateLabel("Gym", "Gym", LabelChanges(days = weekly.days))
+
+        assertEquals(listOf(nextWeek), dueTimes)
+    }
+
+    @Test
+    fun changingALabel_withoutSchedulingAnything_returnsNoDueTimes() = runTest {
+        repository.addAlarm(once.copy(label = "Gym"))
+
+        assertEquals(emptyList<Long>(), repository.updateLabel("Gym", "Pool"))
+        val off = LabelChanges(isEnabled = false, days = weekly.days)
+        assertEquals(emptyList<Long>(), repository.updateLabel("Pool", "Pool", off))
     }
 
     @Test
@@ -555,7 +616,7 @@ class AlarmSchedulingTest {
         requireNotNull(repository.deleteAlarm(id)) { "There is no alarm $id" }
 
     private suspend fun updateGym(changes: LabelChanges) {
-        assertTrue(repository.updateLabel("Gym", "Gym", changes))
+        assertNotNull(repository.updateLabel("Gym", "Gym", changes))
     }
 
     private suspend fun assertScheduled(id: Long, dueAt: Long) {

@@ -947,8 +947,183 @@ class AlarmsViewModelTest {
         assertEquals(AddSoundState.None, viewModel.addSoundState.value)
     }
 
+    @Test
+    fun addedUpdatedAndEnabledAlarms_announceTheirRing() = runTest {
+        repository.setAlarmsWithDueTimes()
+        repository.dueTimes += 5L to 500L
+        val viewModel = collectedViewModel()
+        assertNoRing(viewModel)
+
+        viewModel.addAlarm(NewAlarm(LocalTime.of(6, 0)))
+        assertRing(viewModel, dueAt = 500)
+
+        viewModel.updateAlarm(id = 1, alarm = NewAlarm(LocalTime.of(7, 30), label = "Work"))
+        assertRing(viewModel, dueAt = 100)
+
+        viewModel.setAlarmEnabled(id = 4, enabled = true)
+        assertRing(viewModel, dueAt = 400)
+    }
+
+    @Test
+    fun undoDelete_announcesTheRingOnlyOfAnEnabledAlarm() = runTest {
+        repository.setAlarmsWithDueTimes()
+        val viewModel = collectedViewModel()
+
+        viewModel.deleteAlarm(1)
+        assertNoRing(viewModel)
+        viewModel.undoDelete()
+        assertRing(viewModel, dueAt = 100)
+
+        viewModel.deleteAlarm(4)
+        viewModel.undoDelete()
+        assertNoRing(viewModel)
+    }
+
+    @Test
+    fun turningOffAndDeleting_dropTheRing() = runTest {
+        val off = LabelChanges(isEnabled = false, days = setOf(DayOfWeek.SUNDAY))
+        val changes = mapOf<String, AlarmsViewModel.() -> Unit>(
+            "turn off" to { setAlarmEnabled(id = 1, enabled = false) },
+            "delete" to { deleteAlarm(1) },
+            "delete several" to { deleteAlarms(setOf(1, 2)) },
+            "turn off a label" to { updateLabel("Work", "Work", off) },
+        )
+        changes.forEach { (name, change) ->
+            repository.setAlarmsWithDueTimes()
+            val viewModel = collectedViewModel()
+            viewModel.setAlarmEnabled(id = 4, enabled = true)
+            assertRing(viewModel, dueAt = 400)
+
+            viewModel.change()
+
+            assertNull(name, viewModel.uiState.value.scheduledRing)
+        }
+    }
+
+    @Test
+    fun changesThatScheduleNothing_announceNothing_andKeepTheRingBefore() = runTest {
+        repository.setAlarmsWithDueTimes()
+        val viewModel = collectedViewModel()
+        val change = {
+            viewModel.updateLabel("Sport", "Gym")
+            viewModel.updateLabel("Gym", "Sport", LabelChanges(sound = AlarmSound.Silent))
+            viewModel.setLabel(setOf(1), "Work")
+        }
+
+        change()
+        assertNoRing(viewModel)
+
+        viewModel.setAlarmEnabled(id = 4, enabled = true)
+        change()
+        assertRing(viewModel, dueAt = 400)
+    }
+
+    @Test
+    fun updateLabel_thatTurnsOnSeveralAlarms_announcesTheNearest() = runTest {
+        repository.setAlarmsWithDueTimes()
+        repository.alarms.update { alarms -> alarms?.map { it.copy(isEnabled = false) } }
+        repository.dueTimes = mapOf(1L to 300L, 3L to 200L, 4L to 100L)
+        val viewModel = collectedViewModel()
+
+        viewModel.updateLabel("Work", "Work", LabelChanges(isEnabled = true))
+
+        assertRing(viewModel, dueAt = 200, isNextOfSeveral = true)
+    }
+
+    @Test
+    fun updateLabel_thatTurnsOnOneAlarm_announcesItLikeAnyOther() = runTest {
+        repository.setAlarmsWithDueTimes()
+        repository.setEnabled(id = 3, enabled = false)
+        val viewModel = collectedViewModel()
+
+        // The other alarm of the label rings before, but it was on already.
+        viewModel.updateLabel("Work", "Work", LabelChanges(isEnabled = true))
+
+        assertRing(viewModel, dueAt = 300)
+    }
+
+    @Test
+    fun updateLabel_withNewDays_announcesTheNearestRing() = runTest {
+        repository.setAlarmsWithDueTimes()
+        val viewModel = collectedViewModel()
+
+        viewModel.updateLabel("Work", "Work", LabelChanges(days = setOf(DayOfWeek.SUNDAY)))
+
+        assertRing(viewModel, dueAt = 100, isNextOfSeveral = true)
+    }
+
+    @Test
+    fun rejectedUpdateLabel_announcesNothing() = runTest {
+        repository.setAlarmsWithDueTimes()
+        repository.setEnabled(id = 1, enabled = false)
+        val viewModel = collectedViewModel()
+
+        viewModel.updateLabel("Work", "sPORT", LabelChanges(isEnabled = true))
+
+        assertNoRing(viewModel)
+    }
+
+    @Test
+    fun alarmTurnedOnOffAndOn_announcesItsRingAgain() = runTest {
+        repository.setAlarmsWithDueTimes()
+        val viewModel = collectedViewModel()
+
+        viewModel.setAlarmEnabled(id = 4, enabled = true)
+        assertRing(viewModel, dueAt = 400)
+        viewModel.setAlarmEnabled(id = 4, enabled = false)
+        assertNoRing(viewModel)
+        viewModel.setAlarmEnabled(id = 4, enabled = true)
+        assertRing(viewModel, dueAt = 400)
+    }
+
+    @Test
+    fun changeThatEndsAfterALaterOne_doesNotReplaceItsRing() = runTest {
+        repository.setAlarmsWithDueTimes()
+        val slow = SlowRingRepository(repository, slowId = 4)
+        val viewModel = collectedViewModel(slow)
+
+        viewModel.setAlarmEnabled(id = 4, enabled = true)
+        viewModel.setAlarmEnabled(id = 1, enabled = true)
+        assertRing(viewModel, dueAt = 100)
+
+        slow.isRead.complete(Unit)
+        assertRing(viewModel, dueAt = 100)
+    }
+
+    @Test
+    fun changeThatEndsAfterAnAlarmIsTurnedOff_announcesNothing() = runTest {
+        repository.setAlarmsWithDueTimes()
+        val slow = SlowRingRepository(repository, slowId = 4)
+        val viewModel = collectedViewModel(slow)
+
+        viewModel.setAlarmEnabled(id = 4, enabled = true)
+        viewModel.setAlarmEnabled(id = 1, enabled = false)
+        slow.isRead.complete(Unit)
+
+        assertNoRing(viewModel)
+    }
+
+    @Test
+    fun forgottenRing_isAnnouncedAgainByAnotherChange_evenAtTheSameTime() = runTest {
+        repository.setAlarmsWithDueTimes()
+        val viewModel = collectedViewModel()
+        viewModel.setAlarmEnabled(id = 4, enabled = true)
+        val first = checkNotNull(viewModel.uiState.value.scheduledRing)
+
+        assertTrue(viewModel.forgetScheduledRing(first))
+        assertNoRing(viewModel)
+        viewModel.setAlarmEnabled(id = 4, enabled = true)
+        assertRing(viewModel, dueAt = 400)
+
+        // The first one no longer counts, although both ring at the same time.
+        assertFalse(viewModel.forgetScheduledRing(first))
+        assertRing(viewModel, dueAt = 400)
+    }
+
     /** A ViewModel whose state is being collected, as it is while the screen is visible. */
-    private fun TestScope.collectedViewModel(): AlarmsViewModel {
+    private fun TestScope.collectedViewModel(
+        repository: AlarmRepository = this@AlarmsViewModelTest.repository,
+    ): AlarmsViewModel {
         val viewModel = AlarmsViewModel(repository, FakeAlarmSoundRepository())
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect {}
@@ -957,6 +1132,25 @@ class AlarmsViewModelTest {
     }
 
     private fun AlarmsViewModel.shownIds() = uiState.value.alarms.map { it.id }
+
+    private fun assertRing(
+        viewModel: AlarmsViewModel,
+        dueAt: Long,
+        isNextOfSeveral: Boolean = false,
+    ) {
+        val ring = viewModel.uiState.value.scheduledRing
+        assertEquals(dueAt to isNextOfSeveral, ring?.let { it.dueAt to it.isNextOfSeveral })
+    }
+
+    private fun assertNoRing(viewModel: AlarmsViewModel) =
+        assertNull(viewModel.uiState.value.scheduledRing)
+
+    /** The alarms of [setFilterableAlarms], but the last one is off. Each rings at its id x 100. */
+    private fun FakeAlarmRepository.setAlarmsWithDueTimes() {
+        setFilterableAlarms()
+        alarms.update { alarms -> alarms?.map { it.copy(isEnabled = it.id != 4L) } }
+        dueTimes = (1L..4L).associateWith { it * 100 }
+    }
 
     private fun FakeAlarmRepository.setFilterableAlarms() {
         labels.value = listOf("Work", "Sport")
@@ -1025,6 +1219,20 @@ private class AddingSoundRepository(
     }
 }
 
+/** Does not say when the alarm [slowId] rings until [isRead] is complete. */
+private class SlowRingRepository(
+    private val repository: AlarmRepository,
+    private val slowId: Long,
+) : AlarmRepository by repository {
+
+    val isRead = CompletableDeferred<Unit>()
+
+    override suspend fun getNextRingAt(id: Long): Long? {
+        if (id == slowId) isRead.await()
+        return repository.getNextRingAt(id)
+    }
+}
+
 /** Emits no alarms until [alarms] has a value, like storage that is still loading. */
 private class FakeAlarmRepository : AlarmRepository {
 
@@ -1043,9 +1251,18 @@ private class FakeAlarmRepository : AlarmRepository {
     var restoreCount = 0
         private set
 
+    /**
+     * When each alarm rings next, by its id, for as long as the alarm exists and is on. An alarm
+     * that is not in it has no due time, as if it was off.
+     */
+    var dueTimes: Map<Long, Long> = emptyMap()
+
     override fun getAlarmsStream(): Flow<List<Alarm>> = alarms.filterNotNull()
 
     override fun getLabelsStream(): Flow<List<String>> = labels
+
+    override suspend fun getNextRingAt(id: Long): Long? =
+        alarms.value.orEmpty().find { it.id == id && it.isEnabled }?.let { dueTimes[it.id] }
 
     override suspend fun addAlarm(alarm: NewAlarm): Alarm {
         val lastId = maxOf(alarms.value.orEmpty().maxOfOrNull { it.id } ?: 0, lastDeletedId)
@@ -1138,13 +1355,14 @@ private class FakeAlarmRepository : AlarmRepository {
         name: String,
         newName: String,
         changes: LabelChanges,
-    ): Boolean {
-        val renamed = cleanLabel(newName) ?: return false
-        val current = labels.value.findLabel(name) ?: return false
-        if ((labels.value - current).findLabel(renamed) != null) return false
+    ): List<Long>? {
+        val renamed = cleanLabel(newName) ?: return null
+        val current = labels.value.findLabel(name) ?: return null
+        if ((labels.value - current).findLabel(renamed) != null) return null
+        val before = alarms.value.orEmpty()
         labels.update { labels -> labels.map { if (it == current) renamed else it } }
         replaceInAlarms(current, renamed, changes)
-        return true
+        return alarms.value.orEmpty().newlyScheduledSince(before).mapNotNull { dueTimes[it.id] }
     }
 
     override suspend fun deleteLabel(name: String) {
@@ -1175,4 +1393,11 @@ private class FakeAlarmRepository : AlarmRepository {
         days = changes.days ?: days,
         sound = changes.sound ?: sound,
     )
+
+    /** The alarms that are on and were not on with the same days in [before]. */
+    private fun List<Alarm>.newlyScheduledSince(before: List<Alarm>): List<Alarm> =
+        filter { alarm ->
+            alarm.isEnabled &&
+                before.none { it.id == alarm.id && it.isEnabled && it.days == alarm.days }
+        }
 }

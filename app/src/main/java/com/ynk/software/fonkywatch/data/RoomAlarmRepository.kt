@@ -65,6 +65,10 @@ class RoomAlarmRepository(
     override fun getLabelsStream(): Flow<List<String>> =
         labelDao.getNamesStream().distinctUntilChanged()
 
+    // Not calculated again, because only the stored one takes the skipped day into account.
+    override suspend fun getNextRingAt(id: Long): Long? =
+        alarmDao.getAlarm(id)?.alarm?.takeIf { it.isEnabled }?.nextRingAt
+
     override suspend fun addAlarm(alarm: NewAlarm): Alarm = write {
         val label = findOrAddLabel(alarm.label)
         val nextRingAt = nextRingAt(alarm.time, alarm.days)
@@ -374,14 +378,13 @@ class RoomAlarmRepository(
         name: String,
         newName: String,
         changes: LabelChanges,
-    ): Boolean = write {
-        val cleaned = cleanLabel(newName) ?: return@write false
-        val label = labelDao.findByKey(labelKey(name)) ?: return@write false
+    ): List<Long>? = write {
+        val cleaned = cleanLabel(newName) ?: return@write null
+        val label = labelDao.findByKey(labelKey(name)) ?: return@write null
         val sameName = labelDao.findByKey(labelKey(cleaned))
-        if (sameName != null && sameName.id != label.id) return@write false
+        if (sameName != null && sameName.id != label.id) return@write null
         labelDao.update(LabelEntity(id = label.id, name = cleaned))
         changeAlarms(label.id, changes)
-        true
     }
 
     override suspend fun deleteLabel(name: String) = write {
@@ -395,9 +398,11 @@ class RoomAlarmRepository(
      * Applies [changes] to every alarm of a label. An alarm that stays on with the same days keeps
      * its due time, because it may be due already and about to ring. Turning the alarms off or changing
      * their days also ends their rings and snoozes, even for a one-time alarm that is off already.
+     * Returns the due times that it calculated, in epoch milliseconds.
      */
-    private suspend fun changeAlarms(labelId: Long, changes: LabelChanges) {
+    private suspend fun changeAlarms(labelId: Long, changes: LabelChanges): List<Long> {
         val now = now()
+        val newDueTimes = mutableListOf<Long>()
         val scheduling = mutableListOf<suspend () -> Unit>()
         alarmDao.getAlarmsOfLabel(labelId).forEach { stored ->
             val old = stored.alarm
@@ -412,8 +417,10 @@ class RoomAlarmRepository(
                     old.nextRingAt
                 else -> {
                     val alarm = changed.toAlarm()
-                    nextRingAt(alarm.time, alarm.days, now)
-                        .also { dueAt -> scheduling += { schedule(id, dueAt) } }
+                    nextRingAt(alarm.time, alarm.days, now).also { dueAt ->
+                        newDueTimes += dueAt
+                        scheduling += { schedule(id, dueAt) }
+                    }
                 }
             }
             if (changes.isEnabled == false || old.days != changed.alarm.days) {
@@ -424,6 +431,7 @@ class RoomAlarmRepository(
             alarmDao.update(changed.alarm.copy(nextRingAt = nextRingAt, skippedDate = skippedDate))
         }
         scheduling.forEach { it() }
+        return newDueTimes
     }
 
     private fun nextRingAt(
