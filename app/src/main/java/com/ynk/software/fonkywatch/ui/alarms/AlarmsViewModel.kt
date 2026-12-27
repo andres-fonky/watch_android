@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
  * that no alarm uses is not in it.
  * @property labelAlarms what the alarms of each label share, with the same labels and alarms as
  * [alarmCounts].
+ * @property labelColors the opaque ARGB color of each label, without those that have none.
  * @property deletedAlarm the last deleted alarm, while it can still be brought back.
  * @property scheduledRing what the last change scheduled, until the user is told.
  */
@@ -51,6 +52,7 @@ data class AlarmsUiState(
     val isLoading: Boolean = true,
     val alarmCounts: Map<String, Int> = emptyMap(),
     val labelAlarms: Map<String, LabelAlarms> = emptyMap(),
+    val labelColors: Map<String, Int> = emptyMap(),
     val deletedAlarm: DeletedAlarm? = null,
     val scheduledRing: ScheduledRing? = null,
 )
@@ -102,11 +104,12 @@ class AlarmsViewModel(
 
     val uiState: StateFlow<AlarmsUiState> = combine(
         repository.getAlarmsStream(),
-        repository.getLabelsStream(),
+        // Together, because combine takes five flows at most.
+        combine(repository.getLabelsStream(), repository.getLabelColorsStream(), ::Pair),
         filter,
         deletedAlarm,
         scheduledRing,
-    ) { alarms, labels, filter, deletedAlarm, scheduledRing ->
+    ) { alarms, (labels, labelColors), filter, deletedAlarm, scheduledRing ->
         // A label that no longer exists has no chip to clear it, so it must not filter.
         val selectedLabel = filter.label?.takeIf { it in labels }
         val alarmsByLabel = alarms.groupByLabel()
@@ -122,6 +125,7 @@ class AlarmsViewModel(
             isLoading = false,
             alarmCounts = alarmsByLabel.mapValues { (_, alarms) -> alarms.size },
             labelAlarms = alarmsByLabel.mapValues { (_, alarms) -> alarms.sharedValues() },
+            labelColors = labelColors,
             deletedAlarm = deletedAlarm,
             scheduledRing = scheduledRing,
         )
@@ -243,12 +247,12 @@ class AlarmsViewModel(
     fun forgetScheduledRing(ring: ScheduledRing): Boolean = scheduledRing.compareAndSet(ring, null)
 
     /**
-     * Renames the label [name], also in its alarms, and applies [changes] to them. If it is the
-     * selected filter, it stays selected.
+     * Renames the label [name], also in its alarms, and applies [changes] to it and to them. If it
+     * is the selected filter, it stays selected.
      */
     fun updateLabel(name: String, newName: String, changes: LabelChanges = LabelChanges()) {
         if (changes.isEnabled == false) dropScheduledRing()
-        // A new name or sound schedules nothing, so it must not silence the change before.
+        // A new name, color or sound schedules nothing, so it must not silence the change before.
         val schedules = changes.isEnabled != null || changes.days != null
         val change = if (schedules) ++lastRingChange else lastRingChange
         viewModelScope.launch {

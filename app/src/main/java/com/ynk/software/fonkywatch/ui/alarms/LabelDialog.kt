@@ -2,6 +2,7 @@ package com.ynk.software.fonkywatch.ui.alarms
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,18 +21,20 @@ import androidx.compose.ui.unit.dp
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.LabelChanges
+import com.ynk.software.fonkywatch.data.LabelColor
 import com.ynk.software.fonkywatch.data.cleanLabel
 import com.ynk.software.fonkywatch.data.findLabel
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
 
 /**
- * The window to edit or delete [label] and to change all its alarms at once. What the user types
- * and chooses survives rotation.
+ * The window to edit or delete [label], to give it a color and to change all its alarms at once.
+ * What the user types and chooses survives rotation.
  *
  * @param otherLabels the names that are taken.
  * @param alarmCount how many alarms use the label, for the confirmation before deleting it.
  * @param alarms what those alarms share, or null if there are none.
+ * @param color the stored color of the label, in ARGB, or null for none.
  * @param phoneSounds the sounds to offer after the phone's alarm sound and silence.
  * @param onAccept receives the name, already cleaned, and only the changes that the user made.
  * @param onCancel is called by the button and by Back. A tap outside does nothing.
@@ -43,6 +46,7 @@ fun EditLabelDialog(
     otherLabels: List<String>,
     alarmCount: Int,
     alarms: LabelAlarms?,
+    color: Int?,
     phoneSounds: List<AlarmSound.Custom>,
     samplePlayer: SoundSamplePlayer,
     onAccept: (name: String, changes: LabelChanges) -> Unit,
@@ -54,17 +58,21 @@ fun EditLabelDialog(
     var changes by rememberSaveable(stateSaver = LabelChangesSaver) {
         mutableStateOf(LabelChanges())
     }
+    var isChoosingColor by rememberSaveable { mutableStateOf(false) }
     var isChoosingSound by rememberSaveable { mutableStateOf(false) }
     var isConfirmingDelete by rememberSaveable { mutableStateOf(false) }
+    val shownColor = changes.color.let { if (it == null) color else it.argb }
 
     EditorWindow(onDismiss = onCancel) {
         EditLabelContent(
             text = text,
             otherLabels = otherLabels,
             alarms = alarms,
+            color = shownColor,
             changes = changes,
             onTextChange = { text = it },
             onEdit = { edit -> changes = changes.edit() },
+            onColorClick = { isChoosingColor = true },
             onSoundClick = { isChoosingSound = true },
             onAccept = { name -> onAccept(name, changes) },
             onCancel = onCancel,
@@ -72,6 +80,16 @@ fun EditLabelDialog(
             modifier = modifier,
         )
         // Inside the window, so that they always open over it.
+        if (isChoosingColor) {
+            LabelColorDialog(
+                selectedColor = shownColor,
+                onSelect = { chosen ->
+                    // The stored color is no change.
+                    changes = changes.copy(color = LabelColor(chosen).takeIf { chosen != color })
+                },
+                onClose = { isChoosingColor = false },
+            )
+        }
         if (isChoosingSound) {
             SoundListDialog(
                 selectedSound = changes.sound ?: alarms?.sound,
@@ -97,9 +115,11 @@ private fun EditLabelContent(
     text: String,
     otherLabels: List<String>,
     alarms: LabelAlarms?,
+    color: Int?,
     changes: LabelChanges,
     onTextChange: (String) -> Unit,
     onEdit: (LabelChanges.() -> LabelChanges) -> Unit,
+    onColorClick: () -> Unit,
     onSoundClick: () -> Unit,
     onAccept: (String) -> Unit,
     onCancel: () -> Unit,
@@ -122,6 +142,13 @@ private fun EditLabelContent(
             onTextChange = onTextChange,
             modifier = Modifier.padding(horizontal = 16.dp),
             errorMessage = if (isRepeated) stringResource(R.string.label_exists) else null,
+        )
+        OptionButton(
+            leading = { ColorSwatch(color = color, modifier = Modifier.size(24.dp)) },
+            name = stringResource(R.string.label_color),
+            value = labelColorName(color),
+            onClick = onColorClick,
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
         LabelAlarmsSection(
             alarms = alarms,
@@ -172,15 +199,18 @@ private fun EditLabelPreview(
     alarms: LabelAlarms?,
     changes: LabelChanges = LabelChanges(),
     text: String = "Deporte",
+    color: Int? = null,
 ) {
     FonkyWatchTheme {
         EditLabelContent(
             text = text,
             otherLabels = listOf("Semana"),
             alarms = alarms,
+            color = color,
             changes = changes,
             onTextChange = {},
             onEdit = {},
+            onColorClick = {},
             onSoundClick = {},
             onAccept = {},
             onCancel = {},
@@ -199,6 +229,17 @@ private fun EditLabelCommonPreview() {
             days = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY),
             sound = AlarmSound.PhoneDefault,
         ),
+    )
+}
+
+@Preview(name = "Edit, color", locale = "es")
+@Preview(name = "Edit, color, dark", locale = "es", uiMode = UI_MODE_NIGHT_YES)
+@Preview(name = "Edit, color, large text", locale = "es", widthDp = 304, fontScale = 2f)
+@Composable
+private fun EditLabelColorPreview() {
+    EditLabelPreview(
+        alarms = LabelAlarms(isEnabled = true, days = emptySet(), sound = AlarmSound.PhoneDefault),
+        color = LabelPaletteColor.LIGHT_BLUE.argb,
     )
 }
 

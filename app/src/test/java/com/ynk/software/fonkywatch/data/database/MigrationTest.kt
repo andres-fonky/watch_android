@@ -131,6 +131,46 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun from4To5_keepsTheLabels_withoutAColor() = runTest {
+        createDatabase(version = 4) {
+            execSQL(
+                """
+                INSERT INTO labels (id, name, name_key)
+                VALUES (3, 'Música', 'música'), (6, 'Work', 'work')
+                """,
+            )
+            execSQL(
+                """
+                INSERT INTO alarms (id, hour, minute, days, label_id, is_enabled, sound_type,
+                    sound_uri, sound_name, vibration, next_ring_at, skipped_date)
+                VALUES (2, 6, 45, 65, 3, 1, 'SILENT', NULL, NULL, 'BASIC', 1234, 20000),
+                    (4, 8, 0, 0, 6, 0, 'SILENT', NULL, NULL, 'BASIC', NULL, NULL)
+                """,
+            )
+        }
+
+        val database = FonkyWatchDatabase.open(context)
+        try {
+            val alarms = database.alarmDao().getAlarmsStream().first()
+            assertEquals(
+                listOf(2L to "Música", 4L to "Work"),
+                alarms.map { it.alarm.id to it.labelName },
+            )
+            val music = alarms.first().alarm
+            assertEquals(1234L to 20000L, music.nextRingAt to music.skippedDate)
+            assertEquals(
+                listOf(
+                    LabelEntity(id = 3, name = "Música", key = "música", color = null),
+                    LabelEntity(id = 6, name = "Work", key = "work", color = null),
+                ),
+                listOf(3L, 6L).map { database.labelDao().findById(it) },
+            )
+        } finally {
+            database.close()
+        }
+    }
+
     /** Creates the app's database file from the exported schema of [version], and fills it. */
     private fun createDatabase(version: Int, fill: SQLiteDatabase.() -> Unit) {
         val file = File("schemas/${FonkyWatchDatabase::class.java.name}/$version.json")

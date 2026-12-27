@@ -40,6 +40,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.LabelChanges
+import com.ynk.software.fonkywatch.data.LabelColor
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
 import org.junit.Assert.assertEquals
@@ -362,6 +363,109 @@ class LabelDialogTest {
         button(R.string.action_accept).assertIsEnabled()
     }
 
+    @Test
+    fun labelWithoutColor_saysSo_andTheChosenOneIsShownAndAccepted() {
+        setEditDialog()
+        assertColor(R.string.label_color_none)
+        colorButton().performClick()
+        option(text(R.string.label_color_none)).assertIsSelected()
+        LabelPaletteColor.entries.forEach { swatch(it).assertIsNotSelected() }
+
+        swatch(LabelPaletteColor.RED).performClick().assertIsSelected()
+        // The window stays open, so another one can be chosen.
+        swatch(LabelPaletteColor.BLUE).performClick().assertIsSelected()
+        swatch(LabelPaletteColor.RED).assertIsNotSelected()
+        option(text(R.string.label_color_none)).assertIsNotSelected()
+        button(R.string.action_close).performClick()
+
+        swatch(LabelPaletteColor.BLUE).assertDoesNotExist()
+        assertColor(R.string.color_blue)
+        assertAcceptedChanges(LabelChanges(color = LabelColor(LabelPaletteColor.BLUE.argb)))
+    }
+
+    @Test
+    fun storedColor_isShown_andNothingTouchedAcceptsNoChanges() {
+        composeRule.setContent { EditLabel(color = LabelPaletteColor.GREEN.argb) }
+
+        assertColor(R.string.color_green)
+        colorButton().performClick()
+        swatch(LabelPaletteColor.GREEN).assertIsSelected()
+        button(R.string.action_close).performClick()
+
+        assertAcceptedChanges(LabelChanges())
+    }
+
+    @Test
+    fun storedColorOutsideThePalette_hasAGeneralName_andNothingIsSelected() {
+        composeRule.setContent { EditLabel(color = 0xFF123456.toInt()) }
+
+        assertColor(R.string.label_color_other)
+        colorButton().performClick()
+
+        option(text(R.string.label_color_none)).assertIsNotSelected()
+        LabelPaletteColor.entries.forEach { swatch(it).assertIsNotSelected() }
+    }
+
+    @Test
+    fun storedColor_canBeRemoved_andChoosingItAgainIsNoChange() {
+        composeRule.setContent { EditLabel(color = LabelPaletteColor.GREEN.argb) }
+
+        colorButton().performClick()
+        option(text(R.string.label_color_none)).performClick().assertIsSelected()
+        swatch(LabelPaletteColor.GREEN).assertIsNotSelected()
+        button(R.string.action_close).performClick()
+        assertColor(R.string.label_color_none)
+        assertAcceptedChanges(LabelChanges(color = LabelColor(null)))
+
+        colorButton().performClick()
+        swatch(LabelPaletteColor.GREEN).performClick()
+        button(R.string.action_close).performClick()
+        assertColor(R.string.color_green)
+        assertAcceptedChanges(LabelChanges())
+    }
+
+    @Test
+    fun cancelAfterChoosingAColor_acceptsNothing() {
+        setEditDialog()
+        colorButton().performClick()
+        swatch(LabelPaletteColor.RED).performClick()
+        button(R.string.action_close).performClick()
+
+        button(R.string.action_cancel).performClick()
+
+        composeRule.runOnIdle {
+            assertEquals(1, cancels)
+            assertTrue(acceptedChanges.isEmpty())
+        }
+    }
+
+    @Test
+    fun openColorWindowAndRemovedColor_surviveRecreation() {
+        val restorationTester = StateRestorationTester(composeRule)
+        restorationTester.setContent { EditLabel(color = LabelPaletteColor.GREEN.argb) }
+        colorButton().performClick()
+        option(text(R.string.label_color_none)).performClick()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        option(text(R.string.label_color_none)).assertIsSelected()
+        button(R.string.action_close).performClick()
+        assertColor(R.string.label_color_none)
+        assertAcceptedChanges(LabelChanges(color = LabelColor(null)))
+    }
+
+    @Test
+    fun colorsOnASmallPhoneWithLargeText_canAllBeReached() {
+        composeRule.setContent { SmallPhoneWithLargeText { EditLabel(alarms = mixedAlarms) } }
+        composeRule.assertIsSmallPhoneWithLargeText()
+
+        colorButton().scrollToIfItScrolls().assertIsWhollyVisible().performClick()
+
+        swatch(LabelPaletteColor.entries.last()).scrollToIfItScrolls().assertIsWhollyVisible()
+        option(text(R.string.label_color_none)).scrollToIfItScrolls().assertIsWhollyVisible()
+        button(R.string.action_close).assertIsWhollyVisible()
+    }
+
     /** Opens the confirmation for a label of [alarmCount] alarms and checks its texts. */
     private fun assertConfirmation(alarmCount: Int, expected: String) {
         composeRule.setContent { EditLabel(alarmCount = alarmCount) }
@@ -417,12 +521,13 @@ class LabelDialogTest {
     private fun setEditDialog(alarms: LabelAlarms? = null) =
         composeRule.setContent { EditLabel(alarms = alarms) }
 
-    /** The window to edit "Work", the label of [alarmCount] alarms that share [alarms]. */
+    /** The window to edit "Work", of [alarmCount] alarms that share [alarms], and its [color]. */
     @Composable
     private fun EditLabel(
         modifier: Modifier = Modifier,
         alarmCount: Int = 0,
         alarms: LabelAlarms? = null,
+        color: Int? = null,
     ) {
         FonkyWatchTheme {
             EditLabelDialog(
@@ -430,6 +535,7 @@ class LabelDialogTest {
                 otherLabels = listOf("Night gym"),
                 alarmCount = alarmCount,
                 alarms = alarms,
+                color = color,
                 phoneSounds = listOf(bells, birds),
                 samplePlayer = samplePlayer,
                 onAccept = { name, changes ->
@@ -475,6 +581,10 @@ class LabelDialogTest {
         }
     }
 
+    private fun assertColor(@StringRes name: Int) {
+        colorButton().assert(hasText(text(name)))
+    }
+
     private fun assertNothingIsMixed() {
         val mixed = text(R.string.label_alarms_mixed)
         composeRule.onNode(hasText(mixed)).assertDoesNotExist()
@@ -509,6 +619,12 @@ class LabelDialogTest {
     private fun daysStatus(@StringRes status: Int) = composeRule.onNodeWithContentDescription(
         context.getString(R.string.label_alarms_days_description, text(status)),
     )
+
+    private fun colorButton() = button(R.string.label_color)
+
+    /** A color of the window to choose one. It has no text, only a description. */
+    private fun swatch(color: LabelPaletteColor) =
+        composeRule.onNode(isSelectable() and hasContentDescription(text(color.nameRes)))
 
     private fun option(name: String) = composeRule.onNode(isSelectable() and hasText(name))
 

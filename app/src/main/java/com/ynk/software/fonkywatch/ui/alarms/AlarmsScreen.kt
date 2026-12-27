@@ -207,6 +207,7 @@ fun AlarmsScreen(
             otherLabels = uiState.labels - label,
             alarmCount = uiState.alarmCounts[label] ?: 0,
             alarms = uiState.labelAlarms[label],
+            color = uiState.labelColors[label],
             phoneSounds = phoneSounds,
             samplePlayer = samplePlayer,
             onAccept = { newName, changes ->

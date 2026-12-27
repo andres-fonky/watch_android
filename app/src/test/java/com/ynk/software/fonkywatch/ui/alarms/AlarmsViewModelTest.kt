@@ -6,6 +6,7 @@ import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmSoundRepository
 import com.ynk.software.fonkywatch.data.DeletedAlarm
 import com.ynk.software.fonkywatch.data.LabelChanges
+import com.ynk.software.fonkywatch.data.LabelColor
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.Vibration
 import com.ynk.software.fonkywatch.data.cleanLabel
@@ -727,6 +728,37 @@ class AlarmsViewModelTest {
     }
 
     @Test
+    fun labelColors_areShown_andFollowTheirLabels() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        assertEquals(emptyMap<String, Int>(), viewModel.uiState.value.labelColors)
+
+        repository.labelColors.value = mapOf("Work" to RED)
+        assertEquals(mapOf("Work" to RED), viewModel.uiState.value.labelColors)
+
+        viewModel.updateLabel("Work", "Office")
+        assertEquals(mapOf("Office" to RED), viewModel.uiState.value.labelColors)
+    }
+
+    @Test
+    fun updateLabel_withOnlyAColor_storesOrRemovesIt_andAnnouncesNoRing() = runTest {
+        repository.setAlarmsWithDueTimes()
+        val viewModel = collectedViewModel()
+        val alarms = viewModel.uiState.value.alarms
+
+        viewModel.updateLabel("Work", "Work", LabelChanges(color = LabelColor(RED)))
+
+        assertEquals(mapOf("Work" to RED), viewModel.uiState.value.labelColors)
+        assertEquals(alarms, viewModel.uiState.value.alarms)
+        assertNoRing(viewModel)
+
+        viewModel.updateLabel("Work", "Work", LabelChanges(color = LabelColor(null)))
+
+        assertEquals(emptyMap<String, Int>(), viewModel.uiState.value.labelColors)
+        assertNoRing(viewModel)
+    }
+
+    @Test
     fun labelAlarms_haveTheSharedValues_andNullForTheMixedOnes() = runTest {
         val monday = setOf(DayOfWeek.MONDAY)
         repository.labels.value = listOf("Work", "Sport", "Unused")
@@ -1007,6 +1039,7 @@ class AlarmsViewModelTest {
         val change = {
             viewModel.updateLabel("Sport", "Gym")
             viewModel.updateLabel("Gym", "Sport", LabelChanges(sound = AlarmSound.Silent))
+            viewModel.updateLabel("Sport", "Sport", LabelChanges(color = LabelColor(RED)))
             viewModel.setLabel(setOf(1), "Work")
         }
 
@@ -1169,6 +1202,10 @@ class AlarmsViewModelTest {
         label: String? = null,
         isEnabled: Boolean = true,
     ) = Alarm(id, LocalTime.of(hour, 0), days, label, isEnabled)
+
+    private companion object {
+        val RED = LabelPaletteColor.RED.argb
+    }
 }
 
 private class FakeAlarmSoundRepository(
@@ -1239,6 +1276,9 @@ private class FakeAlarmRepository : AlarmRepository {
     val alarms = MutableStateFlow<List<Alarm>?>(null)
     val labels = MutableStateFlow(emptyList<String>())
 
+    /** The color of each label by its name, without those that have none. */
+    val labelColors = MutableStateFlow(emptyMap<String, Int>())
+
     /**
      * The label of each deleted alarm and its place in the list, by the alarm's id, which is its
      * `labelId` here. Without the labels that [deleteLabel] deleted.
@@ -1260,6 +1300,8 @@ private class FakeAlarmRepository : AlarmRepository {
     override fun getAlarmsStream(): Flow<List<Alarm>> = alarms.filterNotNull()
 
     override fun getLabelsStream(): Flow<List<String>> = labels
+
+    override fun getLabelColorsStream(): Flow<Map<String, Int>> = labelColors
 
     override suspend fun getNextRingAt(id: Long): Long? =
         alarms.value.orEmpty().find { it.id == id && it.isEnabled }?.let { dueTimes[it.id] }
@@ -1303,15 +1345,17 @@ private class FakeAlarmRepository : AlarmRepository {
     private fun deleteUnusedLabels() {
         val used = alarms.value.orEmpty().map { it.label }
         labels.update { labels -> labels.filter { it in used } }
+        labelColors.update { colors -> colors.filterKeys { it in used } }
     }
 
     override suspend fun deleteAlarm(id: Long): DeletedAlarm? {
         val alarm = alarms.value.orEmpty().find { it.id == id } ?: return null
         alarms.update { it.orEmpty() - alarm }
         lastDeletedId = maxOf(lastDeletedId, id)
+        val labelColor = labelColors.value[alarm.label]
         alarm.label?.let { deletedLabels[id] = IndexedValue(labels.value.indexOf(it), it) }
         deleteUnusedLabels()
-        return DeletedAlarm(alarm, labelId = alarm.label?.let { id }, skippedDate = null)
+        return DeletedAlarm(alarm, alarm.label?.let { id }, labelColor, skippedDate = null)
     }
 
     override suspend fun deleteAlarms(ids: Set<Long>) {
@@ -1336,19 +1380,24 @@ private class FakeAlarmRepository : AlarmRepository {
     override suspend fun restoreAlarm(deleted: DeletedAlarm): Alarm? {
         restoreCount++
         if (alarms.value.orEmpty().any { it.id == deleted.alarm.id }) return null
-        val label = deletedLabels[deleted.labelId]?.let(::restoreLabel)
+        val label = deletedLabels[deleted.labelId]?.let { restoreLabel(it, deleted.labelColor) }
         val restored = deleted.alarm.copy(label = label)
         alarms.update { it.orEmpty() + restored }
         return restored
     }
 
-    /** The label that has the same name now, or else [label] again in its old place. */
-    private fun restoreLabel(label: IndexedValue<String>): String {
+    /** The label that has the same name now, or else [label] again in its old place with [color]. */
+    private fun restoreLabel(label: IndexedValue<String>, color: Int?): String {
         labels.value.findLabel(label.value)?.let { return it }
         labels.update {
             it.toMutableList().apply { add(label.index.coerceIn(0, size), label.value) }
         }
+        setLabelColor(label.value, color)
         return label.value
+    }
+
+    private fun setLabelColor(label: String, color: Int?) {
+        labelColors.update { if (color == null) it - label else it + (label to color) }
     }
 
     override suspend fun updateLabel(
@@ -1360,7 +1409,10 @@ private class FakeAlarmRepository : AlarmRepository {
         val current = labels.value.findLabel(name) ?: return null
         if ((labels.value - current).findLabel(renamed) != null) return null
         val before = alarms.value.orEmpty()
+        val color = if (changes.color == null) labelColors.value[current] else changes.color.argb
         labels.update { labels -> labels.map { if (it == current) renamed else it } }
+        setLabelColor(current, null)
+        setLabelColor(renamed, color)
         replaceInAlarms(current, renamed, changes)
         return alarms.value.orEmpty().newlyScheduledSince(before).mapNotNull { dueTimes[it.id] }
     }
@@ -1368,6 +1420,7 @@ private class FakeAlarmRepository : AlarmRepository {
     override suspend fun deleteLabel(name: String) {
         val current = labels.value.findLabel(name) ?: return
         labels.update { it - current }
+        setLabelColor(current, null)
         replaceInAlarms(current, null)
     }
 

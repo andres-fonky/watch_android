@@ -10,6 +10,9 @@ interface AlarmRepository {
     /** All labels from the oldest to the newest. Each one has at least one alarm. */
     fun getLabelsStream(): Flow<List<String>>
 
+    /** The opaque ARGB color of each label by its name. Labels without a color are not in it. */
+    fun getLabelColorsStream(): Flow<Map<String, Int>>
+
     /**
      * When the alarm with this [id] rings next, in epoch milliseconds, without the day that the
      * user skipped. Null if it is off or does not exist.
@@ -54,15 +57,16 @@ interface AlarmRepository {
     /**
      * Brings [deleted] back with the same id, choices, state and skipped day, and returns it as
      * stored. Its label has its current name. If it was deleted because no alarm used it, it comes
-     * back in its old place with the name that [deleted] has, or as the label that has that name
-     * now, ignoring case. If [deleteLabel] deleted it, the alarm has no label.
-     * If an alarm with that id exists, it changes nothing and returns null.
+     * back in its old place with the name and color that [deleted] has, or as the label that has
+     * that name now, ignoring case, with its current color. If [deleteLabel] deleted it,
+     * the alarm has no label. If an alarm with that id exists, it changes nothing and returns null.
      */
     suspend fun restoreAlarm(deleted: DeletedAlarm): Alarm?
 
     /**
      * Changes the label [name] to [newName], after [cleanLabel], also in the alarms that use it,
-     * and applies [changes] to those alarms. The two names can be the same.
+     * and applies [changes] to the label and those alarms. The two names can be the same. The label
+     * keeps its color unless [changes] has another one.
      * Returns when the alarms that this scheduled ring next, in epoch milliseconds and in no
      * particular order: those that it turned on, and those that were on and have new days. The ones
      * that were on with the same days are not in it, so it can be empty.

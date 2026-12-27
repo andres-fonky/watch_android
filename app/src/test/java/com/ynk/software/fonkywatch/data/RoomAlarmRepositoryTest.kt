@@ -6,6 +6,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.ynk.software.fonkywatch.data.database.FonkyWatchDatabase
 import java.time.DayOfWeek
 import java.time.LocalTime
+import java.time.ZonedDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -534,6 +535,123 @@ class RoomAlarmRepositoryTest {
     }
 
     @Test
+    fun labelColor_isNoneAtFirst_andCanBeSetReplacedAndRemoved() = runTest {
+        repository.addAlarm(gymAlarm)
+        repository.addAlarm(gymAlarm.copy(label = "Work"))
+        assertEquals(emptyMap<String, Int>(), labelColors())
+
+        setColor("Gym", RED)
+        assertEquals(mapOf("Gym" to RED), labelColors())
+
+        setColor("Gym", BLUE)
+        setColor("Work", RED)
+        assertEquals(mapOf("Gym" to BLUE, "Work" to RED), labelColors())
+
+        setColor("Gym", null)
+        assertEquals(mapOf("Work" to RED), labelColors())
+        assertEquals(listOf("Gym", "Work"), labels())
+    }
+
+    @Test
+    fun labelColor_staysWhenTheLabelOrItsAlarmsChange() = runTest {
+        val alarm = repository.addAlarm(gymAlarm.copy(label = "Música"))
+        setColor("Música", RED)
+
+        repository.updateLabel("Música", "Pool", LabelChanges(isEnabled = false))
+        assertEquals(mapOf("Pool" to RED), labelColors())
+        // The key also changed, so the new name is found and the old one is free.
+        repository.addAlarm(gymAlarm.copy(label = "POOL"))
+        repository.addAlarm(gymAlarm.copy(label = "MÚSICA"))
+        assertEquals(listOf("Pool", "MÚSICA"), labels())
+
+        repository.updateAlarm(alarm.id, NewAlarm(LocalTime.NOON, label = "pool"))
+        repository.setEnabled(alarm.id, enabled = false)
+        assertEquals(mapOf("Pool" to RED), labelColors())
+    }
+
+    @Test
+    fun labelColor_canChangeTogetherWithTheName_butNotIfTheNameIsRejected() = runTest {
+        repository.addAlarm(gymAlarm)
+        repository.addAlarm(gymAlarm.copy(label = "Work"))
+
+        assertNotNull(repository.updateLabel("Gym", "Pool", LabelChanges(color = LabelColor(RED))))
+        assertNull(repository.updateLabel("Pool", "WORK", LabelChanges(color = LabelColor(BLUE))))
+
+        assertEquals(mapOf("Pool" to RED), labelColors())
+    }
+
+    @Test
+    fun labelColor_isGoneWithTheLabel_andNotInANewOneWithTheSameName() = runTest {
+        val alarm = repository.addAlarm(gymAlarm)
+        setColor("Gym", RED)
+        repository.deleteAlarm(alarm.id)
+        repository.addAlarm(gymAlarm)
+        assertEquals(emptyMap<String, Int>(), labelColors())
+
+        setColor("Gym", RED)
+        repository.deleteLabel("Gym")
+        repository.addAlarm(gymAlarm)
+        assertEquals(emptyMap<String, Int>(), labelColors())
+    }
+
+    @Test
+    fun restoreAlarm_thatWasTheLastOfItsLabel_bringsTheColorBack() = runTest {
+        val alarm = repository.addAlarm(gymAlarm)
+        setColor("Gym", RED)
+        val deleted = delete(alarm.id)
+        assertEquals(emptyMap<String, Int>(), labelColors())
+
+        assertEquals(alarm, repository.restoreAlarm(deleted))
+
+        assertEquals(mapOf("Gym" to RED), labelColors())
+    }
+
+    @Test
+    fun restoreAlarm_whoseLabelExists_keepsItsCurrentColor() = runTest {
+        val gym = repository.addAlarm(gymAlarm)
+        repository.addAlarm(gymAlarm)
+        val work = repository.addAlarm(gymAlarm.copy(label = "Work"))
+        setColor("Gym", RED)
+        setColor("Work", RED)
+        val deletedGym = delete(gym.id)
+        val deletedWork = delete(work.id)
+        setColor("Gym", BLUE)
+        // A new label with the same name, without a color.
+        repository.addAlarm(gymAlarm.copy(label = "Work"))
+
+        repository.restoreAlarm(deletedGym)
+        repository.restoreAlarm(deletedWork)
+
+        assertEquals(mapOf("Gym" to BLUE), labelColors())
+    }
+
+    @Test
+    fun labelColor_alone_doesNotChangeTheAlarmsNorTheirSchedule() = runTest {
+        val scheduler = FakeAlarmScheduler()
+        var now = ZonedDateTime.parse("2026-07-15T06:00Z")
+        val repository = RoomAlarmRepository(database, scheduler, FakeRingStore()) { now }
+        val daily = repository.addAlarm(gymAlarm.copy(days = DayOfWeek.entries.toSet()))
+        val once = repository.addAlarm(NewAlarm(LocalTime.of(7, 0), label = "Gym"))
+        val off = repository.addAlarm(gymAlarm)
+        repository.setEnabled(off.id, enabled = false)
+        repository.skipRing(daily.id, requireNotNull(repository.getNextRingAt(daily.id)))
+        val alarmsBefore = database.alarmDao().getAlarmsStream().first()
+        assertNotNull(alarmsBefore.find { it.alarm.id == daily.id }?.alarm?.skippedDate)
+        val scheduledBefore = scheduler.scheduled.toMap()
+        // The one-time alarm is due already and about to ring.
+        now = ZonedDateTime.parse("2026-07-15T07:00:01Z")
+
+        listOf(RED, null).forEach { color ->
+            val changes = LabelChanges(color = LabelColor(color))
+            assertEquals(emptyList<Long>(), repository.updateLabel("Gym", "Gym", changes))
+
+            assertEquals(alarmsBefore, database.alarmDao().getAlarmsStream().first())
+            assertEquals(scheduledBefore, scheduler.scheduled.toMap())
+        }
+        assertEquals(setOf(daily.id, once.id), scheduledBefore.keys)
+    }
+
+    @Test
     fun deleteLabel_keepsItsAlarmsWithoutALabel() = runTest {
         val gym = repository.addAlarm(gymAlarm)
         repository.setEnabled(gym.id, enabled = false)
@@ -583,6 +701,20 @@ class RoomAlarmRepositoryTest {
 
         repository.deleteAlarm(gym.id)
         assertEquals(emptyList<String>(), emissions.receive())
+    }
+
+    @Test
+    fun labelColors_emitOnlyWhenTheyChange() = runTest {
+        val emissions = collect(repository.getLabelColorsStream())
+        assertEquals(emptyMap<String, Int>(), emissions.receive())
+
+        repository.addAlarm(gymAlarm)
+        setColor("Gym", RED)
+        assertEquals(mapOf("Gym" to RED), emissions.receive())
+
+        repository.addAlarm(gymAlarm.copy(label = "Work"))
+        repository.updateLabel("Gym", "Pool")
+        assertEquals(mapOf("Pool" to RED), emissions.receive())
     }
 
     @Test
@@ -662,6 +794,12 @@ class RoomAlarmRepositoryTest {
 
     private suspend fun labels(): List<String> = repository.getLabelsStream().first()
 
+    private suspend fun labelColors(): Map<String, Int> = repository.getLabelColorsStream().first()
+
+    private suspend fun setColor(label: String, color: Int?) {
+        assertNotNull(repository.updateLabel(label, label, LabelChanges(color = LabelColor(color))))
+    }
+
     /** What [flow] emits from now until the end of the test. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun <T> TestScope.collect(flow: Flow<T>): Channel<T> {
@@ -670,5 +808,10 @@ class RoomAlarmRepositoryTest {
             flow.collect(emissions::send)
         }
         return emissions
+    }
+
+    private companion object {
+        const val RED = 0xFFE53935.toInt()
+        const val BLUE = 0xFF1E88E5.toInt()
     }
 }

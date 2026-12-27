@@ -58,6 +58,23 @@
     <!-- What TalkBack reads for the days of a label: "Mixed" or "Once". -->
     <string name="label_alarms_days_description">Days: %1$s</string>
     <string name="label_edit_title">Edit label</string>
+    <string name="label_color">Color</string>
+    <string name="label_color_none">No color</string>
+    <!-- A color that is not one of those below. -->
+    <string name="label_color_other">Another color</string>
+    <!-- The colors of a label. TalkBack reads them when choosing one. -->
+    <string name="color_red">Red</string>
+    <string name="color_orange">Orange</string>
+    <string name="color_yellow">Yellow</string>
+    <string name="color_lime">Lime</string>
+    <string name="color_green">Green</string>
+    <string name="color_teal">Teal</string>
+    <string name="color_light_blue">Light blue</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_purple">Purple</string>
+    <string name="color_pink">Pink</string>
+    <string name="color_brown">Brown</string>
+    <string name="color_gray">Gray</string>
     <plurals name="label_alarm_count">
         <item quantity="one">%1$d alarm</item>
         <item quantity="other">%1$d alarms</item>

@@ -3,6 +3,7 @@ package com.ynk.software.fonkywatch.ui.alarms
 import androidx.compose.runtime.saveable.SaverScope
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.LabelChanges
+import com.ynk.software.fonkywatch.data.LabelColor
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.Vibration
 import java.time.DayOfWeek
@@ -66,6 +67,13 @@ class NewAlarmSaverTest {
             AlarmSound.Silent,
             AlarmSound.Custom(uri = "content://sounds/1", name = "Bells"),
         ).forEach { assertRestored(LabelChanges(isEnabled = false, sound = it)) }
+    }
+
+    @Test
+    fun labelColor_isRestored_andNoChoiceOfColorIsNotNoColor() {
+        val blue = LabelColor(LabelPaletteColor.BLUE.argb)
+        listOf(null, LabelColor(null), blue).forEach { assertRestored(LabelChanges(color = it)) }
+        assertRestored(LabelChanges(isEnabled = true, days = emptySet(), color = blue))
     }
 
     @Test
