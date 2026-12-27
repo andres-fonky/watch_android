@@ -231,6 +231,7 @@ class AlarmRingingTest {
             { id -> repository.setEnabled(id, enabled = false) },
             { id -> repository.setEnabled(id, enabled = true) },
             { id -> repository.deleteAlarm(id) },
+            { id -> repository.deleteAlarms(setOf(id)) },
             { repository.updateLabel("Gym", "Gym", LabelChanges(isEnabled = false)) },
             { repository.updateLabel("Gym", "Gym", LabelChanges(days = setOf(DayOfWeek.FRIDAY))) },
         )
@@ -270,6 +271,37 @@ class AlarmRingingTest {
             Ring.Snoozed(snoozed, tenPast, snoozes = 1),
         )
         assertSnoozes(snoozed to tenPast)
+    }
+
+    @Test
+    fun deletingSeveralAlarms_endsOnlyTheirRingsAndSnoozes() = runTest {
+        val ringing = ringing(once)
+        val snoozed = snoozed(once)
+        val otherRinging = ringing(once)
+        val otherSnoozed = snoozed(once)
+
+        repository.deleteAlarms(setOf(ringing, snoozed, 99))
+
+        assertRings(
+            Ring.Ringing(otherRinging, since = sevenOClock),
+            Ring.Snoozed(otherSnoozed, tenPast, snoozes = 1),
+        )
+        assertSnoozes(otherSnoozed to tenPast)
+    }
+
+    @Test
+    fun settingALabel_leavesTheRingsAndSnoozes() = runTest {
+        val ringing = ringing(once)
+        val snoozed = snoozed(weekly)
+
+        assertEquals("Pool", repository.setLabel(setOf(ringing, snoozed), "Pool"))
+
+        assertRings(
+            Ring.Ringing(ringing, since = sevenOClock),
+            Ring.Snoozed(snoozed, tenPast, snoozes = 1),
+        )
+        assertSnoozes(snoozed to tenPast)
+        assertEquals("Pool", repository.getRingingAlarmsStream().first().single().alarm.label)
     }
 
     @Test

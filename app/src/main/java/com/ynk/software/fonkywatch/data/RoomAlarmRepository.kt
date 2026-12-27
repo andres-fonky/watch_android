@@ -104,6 +104,23 @@ class RoomAlarmRepository(
         stored?.let { DeletedAlarm(it.toAlarm(), it.alarm.labelId, it.skippedDate) }
     }
 
+    override suspend fun deleteAlarms(ids: Set<Long>) = write {
+        ids.forEach { alarmDao.delete(it) }
+        labelDao.deleteUnused()
+        ids.forEach { id ->
+            scheduler.cancel(id)
+            forgetRing(id)
+        }
+    }
+
+    override suspend fun setLabel(ids: Set<Long>, label: String): String? = write {
+        val stored = findOrAddLabel(label) ?: return@write null
+        val changed = ids.sumOf { alarmDao.setLabel(it, stored.id) }
+        // Also the new label, if there was no alarm to give it to.
+        labelDao.deleteUnused()
+        stored.name.takeIf { changed > 0 }
+    }
+
     override suspend fun restoreAlarm(deleted: DeletedAlarm): Alarm? = write {
         val alarm = deleted.alarm
         if (alarmDao.getAlarm(alarm.id) != null) return@write null

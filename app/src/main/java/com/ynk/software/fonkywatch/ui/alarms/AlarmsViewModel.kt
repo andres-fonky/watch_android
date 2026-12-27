@@ -162,9 +162,29 @@ class AlarmsViewModel(
     fun deleteAlarm(id: Long) {
         viewModelScope.launch {
             repository.deleteAlarm(id)?.let { deletedAlarm.value = it }
-            // If not, a new label with the same name would start selected.
-            val labels = repository.getLabelsStream().first()
-            filter.update { if (it.label in labels) it else it.copy(label = null) }
+            clearLabelFilterIfGone()
+        }
+    }
+
+    /**
+     * Deletes the alarms with these [ids], and clears the label filter if its label is gone with
+     * them. It cannot be undone, but [undoDelete] still restores the last one of [deleteAlarm].
+     */
+    fun deleteAlarms(ids: Set<Long>) {
+        viewModelScope.launch {
+            repository.deleteAlarms(ids)
+            clearLabelFilterIfGone()
+        }
+    }
+
+    /**
+     * Gives the alarms with these [ids] the label [label] and clears the label filter if it would
+     * hide them.
+     */
+    fun setLabel(ids: Set<Long>, label: String) {
+        viewModelScope.launch {
+            val stored = repository.setLabel(ids, label) ?: return@launch
+            filter.update { if (it.label == stored) it else it.copy(label = null) }
         }
     }
 
@@ -227,6 +247,12 @@ class AlarmsViewModel(
         addSoundJob?.cancel()
         addSoundJob = null
         _addSoundState.value = AddSoundState.None
+    }
+
+    /** If not, a new label with the same name would start selected. */
+    private suspend fun clearLabelFilterIfGone() {
+        val labels = repository.getLabelsStream().first()
+        filter.update { if (it.label in labels) it else it.copy(label = null) }
     }
 
     private fun clearFiltersThatHide(alarm: Alarm) {

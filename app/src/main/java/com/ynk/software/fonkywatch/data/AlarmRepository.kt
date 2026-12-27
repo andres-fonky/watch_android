@@ -32,6 +32,20 @@ interface AlarmRepository {
     suspend fun deleteAlarm(id: Long): DeletedAlarm?
 
     /**
+     * Deletes the alarms with these [ids], and the labels that no alarm uses any more. Ids without
+     * an alarm are ignored. Unlike [deleteAlarm], it cannot be undone.
+     */
+    suspend fun deleteAlarms(ids: Set<Long>)
+
+    /**
+     * Gives the alarms with these [ids] the label [label], treated as in [addAlarm], and returns it
+     * as stored. Labels that no alarm uses any more are deleted. Nothing else changes: the alarms
+     * stay on or off, skipped, ringing or snoozed. If [label] is blank or no alarm has these [ids],
+     * it changes nothing and returns null.
+     */
+    suspend fun setLabel(ids: Set<Long>, label: String): String?
+
+    /**
      * Brings [deleted] back with the same id, choices, state and skipped day, and returns it as
      * stored. Its label has its current name. If it was deleted because no alarm used it, it comes
      * back in its old place with the name that [deleted] has, or as the label that has that name

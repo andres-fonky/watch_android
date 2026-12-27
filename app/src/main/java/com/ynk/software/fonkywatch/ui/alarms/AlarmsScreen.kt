@@ -2,6 +2,8 @@ package com.ynk.software.fonkywatch.ui.alarms
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -31,9 +34,11 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -72,8 +77,28 @@ fun AlarmsScreen(
     var isShowingLabels by rememberSaveable { mutableStateOf(false) }
     // The label whose window is open, as it was before editing it.
     var editedLabel by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedIds by rememberSaveable(stateSaver = AlarmIdsSaver) { mutableStateOf(emptySet()) }
+    var selectionWindow by rememberSaveable(stateSaver = SelectionWindowSaver) {
+        mutableStateOf(null)
+    }
     // Quick taps must not open a second window, or change the one that is already open.
-    val isWindowOpen = { openEditor != null || editedLabel != null }
+    val isWindowOpen = { openEditor != null || editedLabel != null || selectionWindow != null }
+
+    // The effect below removes the hidden alarms a moment later, so they are also left out here.
+    val getSelection = { uiState.withoutHidden(selectedIds) }
+    val endSelection = {
+        selectedIds = emptySet()
+        selectionWindow = null
+    }
+    val toggleSelected = { alarm: Alarm -> selectedIds = getSelection().toggle(alarm.id) }
+    val openSelectionWindow = { window: SelectionWindow ->
+        if (!isWindowOpen() && getSelection().isNotEmpty()) selectionWindow = window
+    }
+    // For good: an alarm that comes back, for example without the filter, is not selected again.
+    LaunchedEffect(uiState.alarms, uiState.isLoading) {
+        val remaining = getSelection()
+        if (remaining.isEmpty()) endSelection() else selectedIds = remaining
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val deletedMessage = stringResource(R.string.alarm_deleted)
@@ -104,6 +129,8 @@ fun AlarmsScreen(
             modifier = modifier,
         )
     } else {
+        val selection = getSelection()
+        BackHandler(enabled = selection.isNotEmpty(), onBack = endSelection)
         stateHolder.SaveableStateProvider("alarms") {
             AlarmsScreen(
                 uiState = uiState,
@@ -113,7 +140,11 @@ fun AlarmsScreen(
                 onLabelClick = viewModel::toggleLabel,
                 onAlarmEnabledChange = viewModel::setAlarmEnabled,
                 onAlarmClick = { alarm ->
-                    if (!isWindowOpen()) openEditor = OpenEditor(alarm.id, alarm.toNewAlarm())
+                    when {
+                        isWindowOpen() -> Unit
+                        getSelection().isNotEmpty() -> toggleSelected(alarm)
+                        else -> openEditor = OpenEditor(alarm.id, alarm.toNewAlarm())
+                    }
                 },
                 onAddAlarm = {
                     if (!isWindowOpen()) {
@@ -133,6 +164,14 @@ fun AlarmsScreen(
                 onProblemClick = { if (!isWindowOpen()) permissions.onProblemClick() },
                 onLabelLongClick = { label -> if (!isWindowOpen()) editedLabel = label },
                 snackbarHostState = snackbarHostState,
+                selectedIds = selection,
+                onAlarmLongClick = { alarm -> if (!isWindowOpen()) toggleSelected(alarm) },
+                onLabelSelection = { openSelectionWindow(SelectionWindow.LABEL) },
+                onDeleteSelection = { openSelectionWindow(SelectionWindow.DELETE) },
+                onSelectAll = {
+                    if (!isWindowOpen() && !uiState.isLoading) selectedIds = uiState.visibleIds()
+                },
+                onCancelSelection = { if (!isWindowOpen()) endSelection() },
             )
         }
     }
@@ -166,6 +205,28 @@ fun AlarmsScreen(
                 }
             },
         )
+    }
+
+    // Not while loading: without the labels and the alarms, the windows would be wrong.
+    selectionWindow?.takeUnless { uiState.isLoading || getSelection().isEmpty() }?.let { window ->
+        // Reads the selection and clears it, so that a quick second tap finds nothing to change.
+        val takeSelection = { getSelection().also { endSelection() } }
+        when (window) {
+            SelectionWindow.DELETE -> DeleteAlarmsDialog(
+                count = getSelection().size,
+                onConfirm = {
+                    takeSelection().takeIf { it.isNotEmpty() }?.let(viewModel::deleteAlarms)
+                },
+                onCancel = { selectionWindow = null },
+            )
+            SelectionWindow.LABEL -> LabelAlarmsDialog(
+                labels = uiState.labels,
+                onAccept = { label ->
+                    takeSelection().takeIf { it.isNotEmpty() }?.let { viewModel.setLabel(it, label) }
+                },
+                onCancel = { selectionWindow = null },
+            )
+        }
     }
 
     openEditor?.let { editor ->
@@ -228,6 +289,11 @@ private fun Alarm.toNewAlarm() = NewAlarm(
     vibration = vibration,
 )
 
+/**
+ * @param selectedIds the selected alarms. If there are any, the user is selecting: the cards have
+ * checkboxes and the buttons at the top act on the selection.
+ * @param onAlarmClick also receives the taps while selecting.
+ */
 @Composable
 fun AlarmsScreen(
     uiState: AlarmsUiState,
@@ -245,29 +311,55 @@ fun AlarmsScreen(
     onProblemClick: () -> Unit = {},
     onLabelLongClick: (String) -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    selectedIds: Set<Long> = emptySet(),
+    onAlarmLongClick: (Alarm) -> Unit = {},
+    onLabelSelection: () -> Unit = {},
+    onDeleteSelection: () -> Unit = {},
+    onSelectAll: () -> Unit = {},
+    onCancelSelection: () -> Unit = {},
 ) {
+    val isSelecting = selectedIds.isNotEmpty()
     TitledScreen(
-        title = stringResource(R.string.alarms_title),
+        // Only the number, because four buttons leave no room for more on a small phone.
+        title = if (isSelecting) {
+            String.format(LocalConfiguration.current.locales[0], "%d", selectedIds.size)
+        } else {
+            stringResource(R.string.alarms_title)
+        },
         modifier = modifier,
         actions = {
-            MoreOptionsMenu(
-                onOpenSettings = onOpenSettings,
-                options = listOf(
-                    MenuOption(R.string.labels_edit, R.drawable.ic_edit, onEditLabels),
-                ),
-            )
+            if (isSelecting) {
+                ActionButton(R.drawable.ic_label, R.string.alarms_add_label, onLabelSelection)
+                ActionButton(R.drawable.ic_delete, R.string.action_delete, onDeleteSelection)
+                ActionButton(R.drawable.ic_select_all, R.string.alarms_select_all, onSelectAll)
+                ActionButton(R.drawable.ic_close, R.string.action_cancel, onCancelSelection)
+            } else {
+                MoreOptionsMenu(
+                    onOpenSettings = onOpenSettings,
+                    options = listOf(
+                        MenuOption(R.string.labels_edit, R.drawable.ic_edit, onEditLabels),
+                    ),
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = onAddAlarm,
-                containerColor = MaterialTheme.colorScheme.primary,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_add),
-                    contentDescription = stringResource(R.string.alarms_add),
-                )
+            if (!isSelecting) {
+                FloatingActionButton(
+                    onClick = onAddAlarm,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_add),
+                        contentDescription = stringResource(R.string.alarms_add),
+                    )
+                }
             }
+        },
+        titleDescription = if (isSelecting) {
+            pluralStringResource(R.plurals.alarms_selected, selectedIds.size, selectedIds.size)
+        } else {
+            null
         },
     ) { innerPadding ->
         val layoutDirection = LocalLayoutDirection.current
@@ -303,6 +395,7 @@ fun AlarmsScreen(
                         onLabelClick = onLabelClick,
                         modifier = itemModifier,
                         onLabelLongClick = onLabelLongClick,
+                        isLongClickEnabled = !isSelecting,
                     )
                 }
             }
@@ -323,12 +416,26 @@ fun AlarmsScreen(
                         is24Hour = is24Hour,
                         now = now,
                         onClick = { onAlarmClick(alarm) },
+                        onLongClick = { onAlarmLongClick(alarm) },
                         onEnabledChange = { onAlarmEnabledChange(alarm.id, it) },
                         modifier = itemModifier,
+                        isSelected = if (isSelecting) alarm.id in selectedIds else null,
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ActionButton(
+    @DrawableRes icon: Int,
+    @StringRes description: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    IconButton(onClick = onClick, modifier = modifier) {
+        Icon(painter = painterResource(icon), contentDescription = stringResource(description))
     }
 }
 
@@ -412,6 +519,7 @@ private fun AlarmsScreenPreview(
     uiState: AlarmsUiState,
     is24Hour: Boolean = true,
     problem: AlarmProblem? = null,
+    selectedIds: Set<Long> = emptySet(),
 ) {
     FonkyWatchTheme {
         AlarmsScreen(
@@ -426,6 +534,7 @@ private fun AlarmsScreenPreview(
             onEditLabels = {},
             onOpenSettings = {},
             problem = problem,
+            selectedIds = selectedIds,
         )
     }
 }
@@ -436,6 +545,14 @@ private fun AlarmsScreenPreview(
 @Composable
 private fun AlarmsPreview() {
     AlarmsScreenPreview(previewState.copy(selectedDay = DayOfWeek.MONDAY))
+}
+
+@Preview(name = "Selecting", locale = "es")
+@Preview(name = "Selecting, dark", locale = "es", uiMode = UI_MODE_NIGHT_YES)
+@Preview(name = "Selecting, large text", locale = "es", widthDp = 320, fontScale = 2f)
+@Composable
+private fun AlarmsSelectingPreview() {
+    AlarmsScreenPreview(previewState, selectedIds = setOf(1, 2))
 }
 
 @Preview(name = "English", locale = "en")

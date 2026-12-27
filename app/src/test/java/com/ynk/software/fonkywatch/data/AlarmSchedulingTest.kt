@@ -3,6 +3,7 @@ package com.ynk.software.fonkywatch.data
 import android.app.Application
 import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
+import com.ynk.software.fonkywatch.data.database.AlarmEntity
 import com.ynk.software.fonkywatch.data.database.FonkyWatchDatabase
 import java.time.DayOfWeek
 import java.time.LocalDateTime
@@ -513,6 +514,43 @@ class AlarmSchedulingTest {
         assertScheduled(id, nextWeek)
     }
 
+    @Test
+    fun deletingSeveralAlarms_cancelsOnlyThose() = runTest {
+        settings.value = AppSettings(upcomingNotice = UpcomingNotice.THIRTY_MINUTES)
+        val first = repository.addAlarm(once).id
+        val second = repository.addAlarm(weekly).id
+        val kept = repository.addAlarm(weekly).id
+
+        repository.deleteAlarms(setOf(first, second, 99))
+
+        assertEquals(mapOf(kept to today), scheduler.scheduled)
+        assertEquals(mapOf(kept to millis("2026-07-15T06:30")), scheduler.notices)
+        assertScheduled(kept, today)
+    }
+
+    @Test
+    fun settingALabel_neverUsesTheScheduler_andKeepsStateDueTimeAndSkip() = runTest {
+        val on = repository.addAlarm(once).id
+        val off = repository.addAlarm(weekly).id
+        repository.setEnabled(off, enabled = false)
+        val skipped = repository.addAlarm(weekly).id
+        repository.skipRing(skipped, today)
+        val ids = listOf(on, off, skipped)
+        val before = ids.map { stored(it) }
+        // On is due already, so that calculating its time again would move it.
+        now = at("2026-07-15T07:00:01")
+        val repository =
+            RoomAlarmRepository(database, UnusedAlarmScheduler, FakeRingStore(), settings) { now }
+
+        assertEquals("Gym", repository.setLabel(ids.toSet(), "Gym"))
+
+        val labelId = database.labelDao().findByKey(labelKey("Gym"))?.id
+        assertEquals(before.map { it.copy(labelId = labelId) }, ids.map { stored(it) })
+    }
+
+    private suspend fun stored(id: Long): AlarmEntity =
+        requireNotNull(database.alarmDao().getAlarm(id)) { "There is no alarm $id" }.alarm
+
     private suspend fun delete(id: Long): DeletedAlarm =
         requireNotNull(repository.deleteAlarm(id)) { "There is no alarm $id" }
 
@@ -536,4 +574,12 @@ class AlarmSchedulingTest {
         LocalDateTime.parse(text).atZone(zone)
 
     private fun millis(text: String): Long = at(text).toInstant().toEpochMilli()
+}
+
+/** Fails the test on any call. */
+private object UnusedAlarmScheduler : AlarmScheduler {
+    override fun schedule(id: Long, dueAt: Long, noticeAt: Long?) = error("Scheduled $id")
+    override fun cancel(id: Long) = error("Cancelled $id")
+    override fun scheduleSnooze(id: Long, dueAt: Long) = error("Scheduled the snooze of $id")
+    override fun cancelSnooze(id: Long) = error("Cancelled the snooze of $id")
 }

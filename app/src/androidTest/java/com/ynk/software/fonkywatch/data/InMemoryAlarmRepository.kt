@@ -48,6 +48,15 @@ class InMemoryAlarmRepository(
         }
     }
 
+    override suspend fun deleteAlarms(ids: Set<Long>) {
+        state.update { it.minus(ids) }
+    }
+
+    override suspend fun setLabel(ids: Set<Long>, label: String): String? {
+        val cleaned = cleanLabel(label) ?: return null
+        return state.updateAndGet { it.withLabel(ids, cleaned) }.alarms.find { it.id in ids }?.label
+    }
+
     override suspend fun restoreAlarm(deleted: DeletedAlarm): Alarm? {
         while (true) {
             val before = state.value
@@ -103,6 +112,19 @@ class InMemoryAlarmRepository(
             return copy(
                 alarms = alarms - alarm,
                 deletedLabels = deletedLabels + deleted,
+            ).withoutUnusedLabels()
+        }
+
+        /** This state without the alarms with these [ids], nor the labels that only they use. */
+        fun minus(ids: Set<Long>): State =
+            copy(alarms = alarms.filter { it.id !in ids }).withoutUnusedLabels()
+
+        /** This state with [label] in the alarms with these [ids]. It is reused if it exists. */
+        fun withLabel(ids: Set<Long>, label: String): State {
+            val stored = labels.findLabel(label) ?: label
+            return copy(
+                alarms = alarms.map { if (it.id in ids) it.copy(label = stored) else it },
+                labels = labelsWith(stored),
             ).withoutUnusedLabels()
         }
 
