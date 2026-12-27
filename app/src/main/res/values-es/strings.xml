@@ -66,6 +66,21 @@
     <string name="alarms_empty">No hay alarmas</string>
     <string name="alarms_no_match">Ninguna alarma con este filtro</string>
     <string name="alarms_add">Añadir alarma</string>
+    <string name="alarm_select">Seleccionar alarma</string>
+    <string name="alarms_select_all">Seleccionar todas</string>
+    <string name="alarms_add_label">Añadir etiqueta</string>
+    <!-- What TalkBack reads for the title, which only shows the number. -->
+    <plurals name="alarms_selected">
+        <item quantity="one">%1$d alarma seleccionada</item>
+        <item quantity="many">%1$d de alarmas seleccionadas</item>
+        <item quantity="other">%1$d alarmas seleccionadas</item>
+    </plurals>
+    <plurals name="alarms_delete_title">
+        <item quantity="one">¿Eliminar %1$d alarma?</item>
+        <item quantity="many">¿Eliminar %1$d de alarmas?</item>
+        <item quantity="other">¿Eliminar %1$d alarmas?</item>
+    </plurals>
+    <string name="alarms_delete_text">No se puede deshacer.</string>
     <string name="alarm_switch_description">Alarma: %1$s</string>
     <string name="alarm_create_title">Crear alarma</string>
     <string name="alarm_edit_title">Editar alarma</string>

@@ -511,6 +511,112 @@ class AlarmsViewModelTest {
     }
 
     @Test
+    fun deleteAlarms_removesOnlyThose_andOffersNoUndo() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+
+        viewModel.deleteAlarms(setOf(1, 2, 99))
+
+        assertEquals(listOf(3L, 4L), viewModel.shownIds())
+        assertEquals(listOf("Work"), viewModel.uiState.value.labels)
+        assertNull(viewModel.uiState.value.deletedAlarm)
+        viewModel.undoDelete()
+        assertEquals(listOf(3L, 4L), viewModel.shownIds())
+    }
+
+    @Test
+    fun deleteAlarms_clearsOnlyTheLabelFilterThatIsGone_alsoIfItIsCreatedAgain() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Work")
+
+        viewModel.deleteAlarms(setOf(1))
+        assertEquals("Work", viewModel.uiState.value.selectedLabel)
+
+        viewModel.deleteAlarms(setOf(3))
+        repository.addAlarm(
+            NewAlarm(LocalTime.NOON, days = setOf(DayOfWeek.SUNDAY), label = "Work"),
+        )
+
+        assertEquals(listOf("Sport", "Work"), viewModel.uiState.value.labels)
+        assertNull(viewModel.uiState.value.selectedLabel)
+        assertEquals(DayOfWeek.MONDAY, viewModel.uiState.value.selectedDay)
+        assertEquals(listOf(2L), viewModel.shownIds())
+    }
+
+    @Test
+    fun undoDelete_stillWorksAfterDeletingOrLabellingOthers() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        val alarm = viewModel.uiState.value.alarms.first()
+        viewModel.deleteAlarm(alarm.id)
+
+        viewModel.deleteAlarms(setOf(2, 3))
+        viewModel.setLabel(setOf(4), "Gym")
+        assertEquals(alarm, viewModel.uiState.value.deletedAlarm?.alarm)
+        viewModel.undoDelete()
+
+        assertEquals(listOf(1L, 4L), viewModel.shownIds())
+        assertEquals(alarm, viewModel.uiState.value.alarms.first())
+        assertNull(viewModel.uiState.value.deletedAlarm)
+    }
+
+    @Test
+    fun setLabel_changesOnlyTheLabelOfThoseAlarms_andDropsTheUnusedOnes() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        val before = viewModel.uiState.value.alarms
+
+        viewModel.setLabel(setOf(2, 4), " Night  gym ")
+
+        val expected = before.map { alarm ->
+            if (alarm.id in setOf(2L, 4L)) alarm.copy(label = "Night gym") else alarm
+        }
+        assertEquals(expected, viewModel.uiState.value.alarms)
+        assertEquals(listOf("Work", "Night gym"), viewModel.uiState.value.labels)
+    }
+
+    @Test
+    fun setLabel_clearsOnlyTheLabelFilterThatWouldHideThem() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Work")
+
+        viewModel.setLabel(setOf(1), "Gym")
+
+        assertNull(viewModel.uiState.value.selectedLabel)
+        assertEquals(DayOfWeek.MONDAY, viewModel.uiState.value.selectedDay)
+        assertEquals(listOf(1L, 2L), viewModel.shownIds())
+    }
+
+    @Test
+    fun setLabel_withTheLabelOfTheFilterInAnotherCase_keepsTheFilter() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleLabel("Work")
+
+        viewModel.setLabel(setOf(1, 3), "wORK")
+
+        assertEquals("Work", viewModel.uiState.value.selectedLabel)
+        assertEquals(listOf(1L, 3L), viewModel.shownIds())
+    }
+
+    @Test
+    fun setLabel_thatIsBlankOrForUnknownAlarms_changesNothing() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleLabel("Work")
+        val before = viewModel.uiState.value
+
+        viewModel.setLabel(setOf(1), "  ")
+        viewModel.setLabel(setOf(99), "Gym")
+
+        assertEquals(before, viewModel.uiState.value)
+    }
+
+    @Test
     fun alarmCounts_includeTheAlarmsThatTheFiltersHide_andNotTheUnusedLabels() = runTest {
         repository.setFilterableAlarms()
         repository.labels.value = listOf("Work", "Sport", "Unused")
@@ -830,6 +936,25 @@ private class FakeAlarmRepository : AlarmRepository {
         alarm.label?.let { deletedLabels[id] = IndexedValue(labels.value.indexOf(it), it) }
         deleteUnusedLabels()
         return DeletedAlarm(alarm, labelId = alarm.label?.let { id }, skippedDate = null)
+    }
+
+    override suspend fun deleteAlarms(ids: Set<Long>) {
+        val deletedIds = alarms.value.orEmpty().map { it.id }.filter { it in ids }
+        alarms.update { alarms -> alarms?.filter { it.id !in ids } }
+        lastDeletedId = maxOf(lastDeletedId, deletedIds.maxOrNull() ?: 0)
+        deleteUnusedLabels()
+    }
+
+    override suspend fun setLabel(ids: Set<Long>, label: String): String? {
+        val cleaned = cleanLabel(label) ?: return null
+        if (alarms.value.orEmpty().none { it.id in ids }) return null
+        val stored = labels.value.findLabel(cleaned) ?: cleaned
+        if (stored !in labels.value) labels.update { it + stored }
+        alarms.update { alarms ->
+            alarms?.map { if (it.id in ids) it.copy(label = stored) else it }
+        }
+        deleteUnusedLabels()
+        return stored
     }
 
     override suspend fun restoreAlarm(deleted: DeletedAlarm): Alarm? {

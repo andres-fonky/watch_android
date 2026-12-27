@@ -31,7 +31,13 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import com.ynk.software.fonkywatch.R
 
-/** The [labels] in one row, with a button that shows the rest when they do not fit. */
+/**
+ * The [labels] in one row, with a button that shows the rest when they do not fit.
+ *
+ * @param isLongClickEnabled false makes a long press do nothing at all, while a null
+ * [onLabelLongClick] leaves it as a click.
+ * @param startsExpanded whether all the labels are visible from the start.
+ */
 @Composable
 internal fun LabelFilter(
     labels: List<String>,
@@ -39,8 +45,10 @@ internal fun LabelFilter(
     onLabelClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     onLabelLongClick: ((String) -> Unit)? = null,
+    isLongClickEnabled: Boolean = true,
+    startsExpanded: Boolean = false,
 ) {
-    var isExpanded by rememberSaveable { mutableStateOf(false) }
+    var isExpanded by rememberSaveable { mutableStateOf(startsExpanded) }
 
     ExpandableRow(
         isExpanded = isExpanded,
@@ -69,6 +77,7 @@ internal fun LabelFilter(
                 isSelected = label == selectedLabel,
                 onClick = { onLabelClick(label) },
                 onLongClick = onLabelLongClick?.let { { it(label) } },
+                isLongClickEnabled = isLongClickEnabled,
             )
         }
     }
@@ -81,12 +90,17 @@ private fun LabelChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    isLongClickEnabled: Boolean = true,
 ) {
     FilterChip(
         selected = isSelected,
         onClick = onClick,
         label = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        modifier = if (onLongClick == null) modifier else modifier.editOnLongClick(onLongClick),
+        modifier = if (onLongClick == null) {
+            modifier
+        } else {
+            modifier.editOnLongClick(isLongClickEnabled, onLongClick)
+        },
         leadingIcon = if (isSelected) {
             {
                 Icon(
@@ -101,16 +115,22 @@ private fun LabelChip(
     )
 }
 
-/** Needed because [FilterChip] has no long click. The release must not also click the chip. */
+/**
+ * Needed because [FilterChip] has no long click. The release must not also click the chip, not even
+ * when this is not enabled.
+ */
 @Composable
-private fun Modifier.editOnLongClick(onLongClick: () -> Unit): Modifier {
+private fun Modifier.editOnLongClick(isEnabled: Boolean, onLongClick: () -> Unit): Modifier {
+    val currentIsEnabled by rememberUpdatedState(isEnabled)
     val currentOnLongClick by rememberUpdatedState(onLongClick)
     val haptics = LocalHapticFeedback.current
     val actionLabel = stringResource(R.string.label_edit_title)
     return semantics {
-        onLongClick(label = actionLabel) {
-            currentOnLongClick()
-            true
+        if (isEnabled) {
+            onLongClick(label = actionLabel) {
+                currentOnLongClick()
+                true
+            }
         }
     }.pointerInput(Unit) {
         awaitEachGesture {
@@ -119,8 +139,10 @@ private fun Modifier.editOnLongClick(onLongClick: () -> Unit): Modifier {
             // Then the chip consumes it too, which must not cancel the long press.
             awaitPointerEvent(PointerEventPass.Main)
             if (awaitLongPressOrCancellation(down.id) != null) {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                currentOnLongClick()
+                if (currentIsEnabled) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    currentOnLongClick()
+                }
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     event.changes.forEach { it.consume() }

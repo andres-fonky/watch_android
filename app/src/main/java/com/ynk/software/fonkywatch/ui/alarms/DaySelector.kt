@@ -32,6 +32,6 @@ internal fun DaySelector(
 /** The one that Material uses for the content of disabled components. */
 private const val DISABLED_ALPHA = 0.38f
 
-/** These days with [day] added, or removed if it was there. */
-internal fun Set<DayOfWeek>.toggle(day: DayOfWeek): Set<DayOfWeek> =
-    if (day in this) this - day else this + day
+/** This set with [item] added, or removed if it was there. */
+internal fun <T> Set<T>.toggle(item: T): Set<T> =
+    if (item in this) this - item else this + item

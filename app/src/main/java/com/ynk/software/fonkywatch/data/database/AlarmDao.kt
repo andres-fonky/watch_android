@@ -62,6 +62,10 @@ interface AlarmDao {
     @Query("UPDATE alarms SET skipped_date = :date WHERE id = :id")
     suspend fun setSkippedDate(id: Long, date: Long?)
 
+    /** Returns how many alarms changed: 0 if this one does not exist. */
+    @Query("UPDATE alarms SET label_id = :labelId WHERE id = :id")
+    suspend fun setLabel(id: Long, labelId: Long): Int
+
     @Query("DELETE FROM alarms WHERE id = :id")
     suspend fun delete(id: Long)
 }
