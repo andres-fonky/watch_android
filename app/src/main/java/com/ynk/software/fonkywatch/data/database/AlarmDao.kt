@@ -46,6 +46,10 @@ interface AlarmDao {
     )
     suspend fun getAlarmsOfLabel(labelId: Long): List<AlarmWithLabel>
 
+    /** The sounds of all the alarms, also the disabled ones. */
+    @Query("SELECT DISTINCT sound_uri FROM alarms WHERE sound_uri IS NOT NULL")
+    suspend fun getSoundUris(): List<String>
+
     /** Returns the new id. */
     @Insert
     suspend fun insert(alarm: AlarmEntity): Long

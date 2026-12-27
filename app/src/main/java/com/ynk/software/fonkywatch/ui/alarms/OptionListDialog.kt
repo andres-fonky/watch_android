@@ -2,6 +2,8 @@ package com.ynk.software.fonkywatch.ui.alarms
 
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -9,14 +11,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -34,6 +39,9 @@ internal data class Option<T>(val key: String, val value: T, val name: String)
 /**
  * A list to choose one of the [options]. It stays open after a choice, until [onClose]. With a null
  * [selectedKey], none is selected.
+ *
+ * @param scrollToKey the option to bring into view when it changes, as soon as it is in [options].
+ * @param header stays above the options, which scroll.
  */
 @Composable
 internal fun <T> OptionListDialog(
@@ -43,11 +51,17 @@ internal fun <T> OptionListDialog(
     onSelect: (T) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    scrollToKey: String? = null,
+    header: (@Composable () -> Unit)? = null,
 ) {
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = options.indexOfFirst { it.key == selectedKey }
             .coerceAtLeast(0),
     )
+    val scrollToIndex = options.indexOfFirst { it.key == scrollToKey }
+    LaunchedEffect(scrollToKey, scrollToIndex >= 0) {
+        if (scrollToIndex >= 0) listState.scrollToItem(scrollToIndex)
+    }
     AlertDialog(
         onDismissRequest = onClose,
         confirmButton = {
@@ -56,13 +70,31 @@ internal fun <T> OptionListDialog(
         modifier = modifier,
         title = { Text(title, modifier = Modifier.semantics { heading() }) },
         text = {
-            LazyColumn(modifier = Modifier.selectableGroup(), state = listState) {
-                items(options, key = { it.key }) { option ->
-                    OptionRow(
-                        name = option.name,
-                        isSelected = option.key == selectedKey,
-                        onClick = { onSelect(option.value) },
-                    )
+            BoxWithConstraints {
+                // Large text or landscape must leave room for the options.
+                val maxHeaderHeight = maxHeight * 0.75f
+                Column {
+                    if (header != null) {
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = maxHeaderHeight)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            header()
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f, fill = false).selectableGroup(),
+                        state = listState,
+                    ) {
+                        items(options, key = { it.key }) { option ->
+                            OptionRow(
+                                name = option.name,
+                                isSelected = option.key == selectedKey,
+                                onClick = { onSelect(option.value) },
+                            )
+                        }
+                    }
                 }
             }
         },

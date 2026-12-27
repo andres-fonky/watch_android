@@ -89,6 +89,9 @@
     <string name="alarm_sound">Sonido</string>
     <string name="alarm_sound_phone">Sonido del móvil</string>
     <string name="alarm_sound_silent">Silencio</string>
+    <string name="alarm_sound_add">Añadir un archivo de sonido</string>
+    <string name="alarm_sound_adding">Añadiendo el sonido…</string>
+    <string name="alarm_sound_add_failed">No se ha podido añadir este archivo. Elige un archivo de audio de hasta 50 MB.</string>
     <string name="alarm_vibration">Vibración</string>
     <string name="alarm_vibration_basic">Básica</string>
     <string name="alarm_vibration_heartbeat">Latido</string>
