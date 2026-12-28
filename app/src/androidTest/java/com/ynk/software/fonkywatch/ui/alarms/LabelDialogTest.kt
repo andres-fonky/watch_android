@@ -3,11 +3,16 @@ package com.ynk.software.fonkywatch.ui.alarms
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -28,6 +33,8 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -41,6 +48,7 @@ import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.LabelColor
+import com.ynk.software.fonkywatch.data.LabelGroup
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
 import org.junit.Assert.assertEquals
@@ -66,6 +74,12 @@ class LabelDialogTest {
         sound = bells,
     )
     private val mixedAlarms = LabelAlarms(isEnabled = null, days = null, sound = null)
+
+    /** What the other labels of each group have. */
+    private val groups = mapOf(
+        "Home" to GroupAlarms(count = 2, isEnabled = true),
+        "Sport" to GroupAlarms(count = 1, isEnabled = false),
+    )
     private val samplePlayer = FakeSoundSamplePlayer()
 
     private val accepted = mutableListOf<String>()
@@ -466,6 +480,276 @@ class LabelDialogTest {
         button(R.string.action_close).assertIsWhollyVisible()
     }
 
+    @Test
+    fun labelWithoutGroup_startsWithTheGroupHidden_andTheRowShowsAndHidesIt() {
+        setGroupDialog(group = null)
+
+        assertGroupHidden(text(R.string.label_group_none))
+
+        groupHeader().performScrollTo().performClick()
+        assertGroupShown()
+        assertGroupText("")
+        groups.keys.forEach { option(it).performScrollTo().assertIsNotSelected() }
+        groupTitle().assert(hasText(text(R.string.label_group_none)))
+
+        groupHeader().performScrollTo().performClick()
+        assertGroupHidden(text(R.string.label_group_none))
+        assertAcceptedChanges(LabelChanges())
+    }
+
+    @Test
+    fun labelWithGroup_startsWithItShown_andNothingTouchedAcceptsNoChanges() {
+        setGroupDialog(group = "Home")
+
+        assertGroupShown()
+        assertGroupText("Home")
+        option("Home").performScrollTo().assertIsDisplayed().assertIsSelected()
+        option("Sport").assertIsNotSelected()
+        // Two of the other labels and two of this one.
+        groupTitle().assert(hasText(countText(4)))
+        groupSwitch().assertIsOn()
+
+        assertAcceptedChanges(LabelChanges())
+    }
+
+    @Test
+    fun rowOfTheGroup_isAHeadingAndAButtonThatSaysIfItIsHidden() {
+        setGroupDialog(group = "Home")
+
+        groupHeader()
+            .assert(isHeading())
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assert(hasStateDescription(text(R.string.label_group_expanded)))
+        groupHeader().performScrollTo().performClick()
+        groupHeader().assert(hasStateDescription(text(R.string.label_group_collapsed)))
+    }
+
+    @Test
+    fun hiddenGroup_showsItsNameAndKeepsTheText() {
+        setGroupDialog(group = null)
+        groupHeader().performScrollTo().performClick()
+        groupField().performScrollTo().performTextReplacement(" Early  hours ")
+
+        groupHeader().performScrollTo().performClick()
+        assertGroupHidden("Early hours")
+
+        groupHeader().performClick()
+        assertGroupText(" Early  hours ")
+        assertAcceptedChanges(LabelChanges(group = LabelGroup("Early hours")))
+    }
+
+    @Test
+    fun hiddenGroup_showsAnExistingOneAsItIsStored() {
+        setGroupDialog(group = null)
+        groupHeader().performScrollTo().performClick()
+        groupField().performScrollTo().performTextReplacement(" hOME")
+        option("Home").assertIsSelected()
+
+        groupHeader().performScrollTo().performClick()
+
+        assertGroupHidden("Home")
+    }
+
+    @Test
+    fun suggestedGroup_fillsTheText_andASecondTapClearsIt() {
+        setGroupDialog(group = null)
+        groupHeader().performScrollTo().performClick()
+
+        option("Sport").performScrollTo().performClick().assertIsSelected()
+        assertGroupText("Sport")
+        // The alarm of "Sport" is off and those of the label are on.
+        groupTitle().assert(hasText(text(R.string.label_alarms_mixed)))
+        option("Home").performClick().assertIsSelected()
+        option("Sport").assertIsNotSelected()
+        assertGroupText("Home")
+        groupTitle().assert(hasText(countText(4)))
+        assertAcceptedChanges(LabelChanges(group = LabelGroup("Home")))
+
+        option("Home").performScrollTo().performClick().assertIsNotSelected()
+        assertGroupText("")
+        assertAcceptedChanges(LabelChanges())
+    }
+
+    @Test
+    fun typedGroup_isCutAtTwentyCharacters() {
+        setGroupDialog(group = null)
+        groupHeader().performScrollTo().performClick()
+
+        groupField().performScrollTo().performTextReplacement("a".repeat(19))
+        groupField().performTextInput("bc")
+
+        assertGroupText("a".repeat(19) + "b")
+        assertAcceptedChanges(LabelChanges(group = LabelGroup("a".repeat(19) + "b")))
+    }
+
+    @Test
+    fun emptyOrBlankGroup_takesTheLabelOut_andTheSameOneIsNoChange() {
+        setGroupDialog(group = "Home")
+
+        listOf("", "   ").forEach { blank ->
+            groupField().performScrollTo().performTextReplacement(blank)
+            assertAcceptedChanges(LabelChanges(group = LabelGroup(null)))
+        }
+
+        groupField().performScrollTo().performTextReplacement(" HOME ")
+        assertAcceptedChanges(LabelChanges())
+    }
+
+    @Test
+    fun blankGroup_disablesItsSwitch_andLeavesTheOneOfTheLabel() {
+        setGroupDialog(group = "Home")
+
+        groupField().performScrollTo().performTextReplacement("  ")
+
+        groupSwitch().assertIsNotEnabled().assertIsOff()
+        groupTitle().assert(hasText(text(R.string.label_group_none)))
+        alarmsSwitch().assertIsEnabled().assertIsOn()
+    }
+
+    @Test
+    fun newGroup_hasOnlyTheAlarmsOfTheLabel_andWithoutAnyItsSwitchIsDisabled() {
+        var alarmCount by mutableStateOf(2)
+        composeRule.setContent {
+            EditLabel(
+                alarmCount = alarmCount,
+                alarms = commonAlarms.takeIf { alarmCount > 0 },
+                groups = groups,
+            )
+        }
+        groupHeader().performScrollTo().performClick()
+        groupField().performScrollTo().performTextReplacement("New")
+        groupTitle().assert(hasText(countText(2)))
+        groupSwitch().assertIsEnabled().assertIsOn()
+
+        composeRule.runOnIdle { alarmCount = 0 }
+
+        groupTitle().assert(hasText(countText(0)))
+        groupSwitch().assertIsNotEnabled().assertIsOff()
+    }
+
+    @Test
+    fun switchOfTheGroup_movesTheOneOfTheLabelToo() {
+        setGroupDialog(group = "Home")
+
+        groupSwitch().performScrollTo().performClick().assertIsOff()
+        alarmsSwitch().assertIsOff()
+        assertAcceptedChanges(LabelChanges(isEnabled = false, isGroupEnabled = false))
+
+        groupSwitch().performScrollTo().performClick().assertIsOn()
+        alarmsSwitch().assertIsOn()
+        assertAcceptedChanges(LabelChanges(isEnabled = true, isGroupEnabled = true))
+    }
+
+    @Test
+    fun switchOfTheLabelAlone_makesTheGroupMixed_andTheNextTapTurnsAllOff() {
+        val mixed = text(R.string.label_alarms_mixed)
+        setGroupDialog(group = "Home")
+
+        alarmsSwitch().performScrollTo().performClick().assertIsOff()
+        groupTitle().assert(hasText(mixed))
+        groupSwitch().assertIsOn().assert(hasStateDescription(mixed))
+        assertAcceptedChanges(LabelChanges(isEnabled = false))
+
+        groupSwitch().performScrollTo().performClick().assertIsOff()
+        groupSwitch().assert(!hasStateDescription(mixed))
+        alarmsSwitch().assertIsOff()
+        assertAcceptedChanges(LabelChanges(isEnabled = false, isGroupEnabled = false))
+    }
+
+    @Test
+    fun changesToTheGroup_areAcceptedWhileItIsHidden() {
+        setGroupDialog(group = "Home")
+        groupSwitch().performScrollTo().performClick()
+
+        groupHeader().performScrollTo().performClick()
+
+        assertGroupHidden("Home")
+        assertAcceptedChanges(LabelChanges(isEnabled = false, isGroupEnabled = false))
+    }
+
+    @Test
+    fun anotherGroup_forgetsTheSwitchOfTheOneBefore() {
+        setGroupDialog(group = "Home")
+        groupSwitch().performScrollTo().performClick()
+
+        option("Sport").performScrollTo().performClick()
+
+        // The alarm of "Sport" was off already, like now those of the label.
+        groupSwitch().assertIsOff()
+        assertAcceptedChanges(LabelChanges(isEnabled = false, group = LabelGroup("Sport")))
+    }
+
+    @Test
+    fun withoutAnyGroup_thereAreNoSuggestions_andANewOneCanBeTyped() {
+        composeRule.setContent { EditLabel(alarmCount = 2, alarms = commonAlarms) }
+        groupHeader().performScrollTo().performClick()
+
+        composeRule.onNodeWithContentDescription(text(R.string.label_groups_show_fewer))
+            .assertDoesNotExist()
+        groupField().performScrollTo().performTextReplacement("Home")
+
+        assertAcceptedChanges(LabelChanges(group = LabelGroup("Home")))
+    }
+
+    @Test
+    fun shownAndHiddenGroup_surviveRecreation_withTheirTextAndSwitch() {
+        val restorationTester = StateRestorationTester(composeRule)
+        restorationTester.setContent {
+            EditLabel(alarmCount = 2, alarms = commonAlarms, group = "Home", groups = groups)
+        }
+        groupField().performScrollTo().performTextReplacement("Sport")
+        groupSwitch().performScrollTo().performClick()
+        val expected = LabelChanges(
+            isEnabled = false,
+            group = LabelGroup("Sport"),
+            isGroupEnabled = false,
+        )
+
+        restorationTester.emulateSavedInstanceStateRestore()
+        assertGroupShown()
+        assertGroupText("Sport")
+        groupSwitch().assertIsOff()
+        assertAcceptedChanges(expected)
+
+        groupHeader().performScrollTo().performClick()
+        restorationTester.emulateSavedInstanceStateRestore()
+        assertGroupHidden("Sport")
+        assertAcceptedChanges(expected)
+    }
+
+    @Test
+    fun cancelAfterChangingTheGroup_acceptsNothing() {
+        setGroupDialog(group = "Home")
+        option("Sport").performScrollTo().performClick()
+        groupSwitch().performScrollTo().performClick()
+
+        button(R.string.action_cancel).performClick()
+
+        composeRule.runOnIdle {
+            assertEquals(1, cancels)
+            assertTrue(acceptedChanges.isEmpty())
+        }
+    }
+
+    @Test
+    fun groupOnASmallPhoneWithLargeText_everythingCanBeReached() {
+        composeRule.setContent {
+            SmallPhoneWithLargeText {
+                EditLabel(alarmCount = 2, alarms = mixedAlarms, group = "Home", groups = groups)
+            }
+        }
+
+        assertEverythingCanBeReached(
+            groupHeader(),
+            groupField(),
+            option("Home"),
+            option("Sport"),
+            groupTitle(),
+            groupSwitch(),
+            button(R.string.action_delete),
+        )
+    }
+
     /** Opens the confirmation for a label of [alarmCount] alarms and checks its texts. */
     private fun assertConfirmation(alarmCount: Int, expected: String) {
         composeRule.setContent { EditLabel(alarmCount = alarmCount) }
@@ -521,6 +805,11 @@ class LabelDialogTest {
     private fun setEditDialog(alarms: LabelAlarms? = null) =
         composeRule.setContent { EditLabel(alarms = alarms) }
 
+    /** The window for a label in [group] with two alarms that are on. */
+    private fun setGroupDialog(group: String?) = composeRule.setContent {
+        EditLabel(alarmCount = 2, alarms = commonAlarms, group = group, groups = groups)
+    }
+
     /** The window to edit "Work", of [alarmCount] alarms that share [alarms], and its [color]. */
     @Composable
     private fun EditLabel(
@@ -528,6 +817,8 @@ class LabelDialogTest {
         alarmCount: Int = 0,
         alarms: LabelAlarms? = null,
         color: Int? = null,
+        group: String? = null,
+        groups: Map<String, GroupAlarms> = emptyMap(),
     ) {
         FonkyWatchTheme {
             EditLabelDialog(
@@ -536,6 +827,8 @@ class LabelDialogTest {
                 alarmCount = alarmCount,
                 alarms = alarms,
                 color = color,
+                group = group,
+                groups = groups,
                 phoneSounds = listOf(bells, birds),
                 samplePlayer = samplePlayer,
                 onAccept = { name, changes ->
@@ -585,18 +878,55 @@ class LabelDialogTest {
         colorButton().assert(hasText(text(name)))
     }
 
+    /** Checks that only the row of the group can be seen, and that it says [name]. */
+    private fun assertGroupHidden(name: String) {
+        groupHeader().performScrollTo().assertIsDisplayed()
+            .assert(hasText(name))
+            .assert(hasStateDescription(text(R.string.label_group_collapsed)))
+        composeRule.onAllNodes(hasSetTextAction()).assertCountEquals(1)
+        groups.keys.forEach { option(it).assertDoesNotExist() }
+        groupSwitch().assertDoesNotExist()
+    }
+
+    private fun assertGroupShown() {
+        groupHeader().assert(hasStateDescription(text(R.string.label_group_expanded)))
+        composeRule.onAllNodes(hasSetTextAction()).assertCountEquals(2)
+        groupSwitch().performScrollTo().assertIsDisplayed()
+    }
+
+    private fun assertGroupText(expected: String) = assertText(expected, groupField())
+
     private fun assertNothingIsMixed() {
         val mixed = text(R.string.label_alarms_mixed)
         composeRule.onNode(hasText(mixed)).assertDoesNotExist()
         composeRule.onNode(hasStateDescription(mixed)).assertDoesNotExist()
     }
 
-    private fun assertLabel(expected: String) {
-        val config = labelField().fetchSemanticsNode().config
+    private fun assertLabel(expected: String) = assertText(expected, labelField())
+
+    private fun assertText(expected: String, field: SemanticsNodeInteraction) {
+        val config = field.fetchSemanticsNode().config
         assertEquals(expected, config[SemanticsProperties.EditableText].text)
     }
 
-    private fun labelField() = composeRule.onNode(hasSetTextAction())
+    /** The group has a field too, below, while it is not hidden. */
+    private fun labelField() = composeRule.onAllNodes(hasSetTextAction()).onFirst()
+
+    private fun groupField(): SemanticsNodeInteraction {
+        composeRule.onAllNodes(hasSetTextAction()).assertCountEquals(2)
+        return composeRule.onAllNodes(hasSetTextAction()).onLast()
+    }
+
+    /** The row that shows and hides the group. */
+    private fun groupHeader() = button(R.string.label_group)
+
+    /** The title of the alarms of the group, with the text below it. */
+    private fun groupTitle() =
+        composeRule.onNode(isHeading() and hasText(text(R.string.label_group_alarms_title)))
+
+    private fun groupSwitch() = composeRule.onNode(
+        isToggleable() and hasContentDescription(text(R.string.label_group_alarms_title)),
+    )
 
     /** The text below the field, which is a part of the field in the merged tree. */
     private fun errorMessage() =
@@ -634,6 +964,9 @@ class LabelDialogTest {
     )
 
     private fun deleteTitle(): String = context.getString(R.string.label_delete_title, "Work")
+
+    private fun countText(count: Int): String =
+        context.resources.getQuantityString(R.plurals.label_alarm_count, count, count)
 
     private fun deleteAlarmsText(count: Int): String =
         context.resources.getQuantityString(R.plurals.label_delete_alarms, count, count)

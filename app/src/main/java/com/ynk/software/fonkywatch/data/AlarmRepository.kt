@@ -13,6 +13,9 @@ interface AlarmRepository {
     /** The opaque ARGB color of each label by its name. Labels without a color are not in it. */
     fun getLabelColorsStream(): Flow<Map<String, Int>>
 
+    /** The group of each label by the label's name. Labels without a group are not in it. */
+    fun getLabelGroupsStream(): Flow<Map<String, String>>
+
     /**
      * When the alarm with this [id] rings next, in epoch milliseconds, without the day that the
      * user skipped. Null if it is off or does not exist.
@@ -57,21 +60,24 @@ interface AlarmRepository {
     /**
      * Brings [deleted] back with the same id, choices, state and skipped day, and returns it as
      * stored. Its label has its current name. If it was deleted because no alarm used it, it comes
-     * back in its old place with the name and color that [deleted] has, or as the label that has
-     * that name now, ignoring case, with its current color. If [deleteLabel] deleted it,
-     * the alarm has no label. If an alarm with that id exists, it changes nothing and returns null.
+     * back in its old place with the name, color and group that [deleted] has, or as the label that
+     * has that name now, ignoring case, with its current color and group. If [deleteLabel] deleted
+     * it, the alarm has no label. If an alarm with that id exists, it changes nothing and returns
+     * null.
      */
     suspend fun restoreAlarm(deleted: DeletedAlarm): Alarm?
 
     /**
      * Changes the label [name] to [newName], after [cleanLabel], also in the alarms that use it,
      * and applies [changes] to the label and those alarms. The two names can be the same. The label
-     * keeps its color unless [changes] has another one.
+     * keeps its color and its group unless [changes] has others. A group that no label has any more
+     * is gone.
      * Returns when the alarms that this scheduled ring next, in epoch milliseconds and in no
      * particular order: those that it turned on, and those that were on and have new days. The ones
-     * that were on with the same days are not in it, so it can be empty.
+     * that were on with the same days are not in it, so it can be empty. With
+     * [LabelChanges.isGroupEnabled] it also has those of the other labels in the group.
      * If [newName] is blank or belongs to another label, ignoring case, or if [name] does not
-     * exist, it changes nothing, not even the alarms, and returns null.
+     * exist, it changes nothing, not even the group or the alarms, and returns null.
      */
     suspend fun updateLabel(
         name: String,

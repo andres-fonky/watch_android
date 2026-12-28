@@ -274,6 +274,58 @@ class AlarmRingingTest {
     }
 
     @Test
+    fun turningAGroupOff_endsTheRingsAndSnoozesOfAllItsLabels() = runTest {
+        ringing(once)
+        snoozed(once)
+        ringing(once.copy(label = "Work"))
+        snoozed(weekly.copy(label = "Work"))
+        val pool = snoozed(once.copy(label = "Pool"))
+        listOf("Gym", "Work").forEach { putInGroup(it) }
+
+        val changes = LabelChanges(isGroupEnabled = false)
+        assertNotNull(repository.updateLabel("Gym", "Gym", changes))
+
+        assertRings(Ring.Snoozed(pool, tenPast, snoozes = 1))
+        assertSnoozes(pool to tenPast)
+    }
+
+    @Test
+    fun turningAGroupOff_leavesTheRingsOfALabelThatIsTurnedOn() = runTest {
+        val gym = ringing(weekly)
+        snoozed(weekly.copy(label = "Work"))
+        listOf("Gym", "Work").forEach { putInGroup(it) }
+
+        val changes = LabelChanges(isEnabled = true, isGroupEnabled = false)
+        assertNotNull(repository.updateLabel("Gym", "Gym", changes))
+
+        assertRings(Ring.Ringing(gym, since = sevenOClock))
+        assertSnoozes()
+    }
+
+    @Test
+    fun otherGroupChanges_leaveTheRingsOfTheOtherLabels() = runTest {
+        val work = ringing(weekly.copy(label = "Work"))
+        val snoozedWork = snoozed(weekly.copy(label = "Work"))
+        ringing(weekly)
+        listOf("Gym", "Work").forEach { putInGroup(it) }
+
+        listOf(
+            LabelChanges(isEnabled = false),
+            // The new days are only for the alarms of the label itself.
+            LabelChanges(days = setOf(DayOfWeek.FRIDAY), isGroupEnabled = true),
+            LabelChanges(group = LabelGroup(null), isGroupEnabled = false),
+        ).forEach { changes ->
+            assertNotNull(repository.updateLabel("Gym", "Gym", changes))
+
+            assertRings(
+                Ring.Ringing(work, since = sevenOClock),
+                Ring.Snoozed(snoozedWork, tenPast, snoozes = 1),
+            )
+            assertSnoozes(snoozedWork to tenPast)
+        }
+    }
+
+    @Test
     fun deletingSeveralAlarms_endsOnlyTheirRingsAndSnoozes() = runTest {
         val ringing = ringing(once)
         val snoozed = snoozed(once)
@@ -563,6 +615,11 @@ class AlarmRingingTest {
         assertSnoozes(id to dueAt)
         assertEquals(id, repository.onSnoozeDue(id, dueAt)?.id)
         assertRings(Ring.Ringing(id, since = dueAt))
+    }
+
+    private suspend fun putInGroup(label: String) {
+        val changes = LabelChanges(group = LabelGroup("Group"))
+        assertNotNull(repository.updateLabel(label, label, changes))
     }
 
     /** Snoozes the ringing alarm [id], and moves the clock to when it rings again. */

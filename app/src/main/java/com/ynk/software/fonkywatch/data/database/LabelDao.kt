@@ -17,6 +17,14 @@ interface LabelDao {
     @Query("SELECT * FROM labels WHERE color IS NOT NULL ORDER BY id")
     fun getColoredLabelsStream(): Flow<List<LabelEntity>>
 
+    /** Only the labels that belong to a group, from the oldest to the newest. */
+    @Query("SELECT * FROM labels WHERE group_name IS NOT NULL ORDER BY id")
+    fun getGroupedLabelsStream(): Flow<List<LabelEntity>>
+
+    /** Each group once, in no particular order. */
+    @Query("SELECT DISTINCT group_name FROM labels WHERE group_name IS NOT NULL")
+    suspend fun getGroupNames(): List<String>
+
     @Query("SELECT * FROM labels WHERE name_key = :key")
     suspend fun findByKey(key: String): LabelEntity?
 

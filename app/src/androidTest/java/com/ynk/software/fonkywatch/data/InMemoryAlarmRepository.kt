@@ -7,14 +7,19 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 
-/** A repository for tests that stores nothing. It keeps the alarms in the order they were added. */
+/**
+ * A repository for tests that stores nothing. It keeps the alarms in the order they were added.
+ *
+ * @param labelGroups the group of each label by the label's name, without those that have none.
+ */
 class InMemoryAlarmRepository(
     alarms: List<Alarm> = emptyList(),
     labels: List<String> = emptyList(),
+    labelGroups: Map<String, String> = emptyMap(),
 ) : AlarmRepository {
 
     /** One state, so that alarms and labels always change together. */
-    private val state = MutableStateFlow(State(alarms, labels))
+    private val state = MutableStateFlow(State(alarms, labels, labelGroups = labelGroups))
 
     /**
      * When each alarm rings next, by its id, for as long as the alarm exists and is on. An alarm
@@ -30,6 +35,9 @@ class InMemoryAlarmRepository(
 
     override fun getLabelColorsStream(): Flow<Map<String, Int>> =
         state.map { it.labelColors }.distinctUntilChanged()
+
+    override fun getLabelGroupsStream(): Flow<Map<String, String>> =
+        state.map { it.labelGroups }.distinctUntilChanged()
 
     override suspend fun getNextRingAt(id: Long): Long? =
         state.value.alarms.find { it.id == id && it.isEnabled }?.let { dueTimes[it.id] }
@@ -59,6 +67,7 @@ class InMemoryAlarmRepository(
                     alarm = alarm,
                     labelId = alarm.label?.let { id },
                     labelColor = before.labelColors[alarm.label],
+                    labelGroup = before.labelGroups[alarm.label],
                     skippedDate = null,
                 )
             }
@@ -104,6 +113,7 @@ class InMemoryAlarmRepository(
 
     /**
      * @property labelColors the color of each label by its name, without those that have none.
+     * @property labelGroups the group of each label by the label's name, only if it has one.
      * @property deletedLabels the label of each deleted alarm, by the id of the alarm, which is its
      * [DeletedAlarm.labelId] here. Without the labels that [deleteLabel] deleted.
      * @property lastId the highest id so far, because the id of a deleted alarm is not used again.
@@ -112,6 +122,7 @@ class InMemoryAlarmRepository(
         val alarms: List<Alarm>,
         val labels: List<String>,
         val labelColors: Map<String, Int> = emptyMap(),
+        val labelGroups: Map<String, String> = emptyMap(),
         val deletedLabels: Map<Long, DeletedLabel> = emptyMap(),
         val lastId: Long = alarms.maxOfOrNull { it.id } ?: 0,
     ) {
@@ -163,6 +174,11 @@ class InMemoryAlarmRepository(
                 } else {
                     labelColors
                 },
+                labelGroups = if (stored == null) {
+                    labelGroups.with(label.name, findGroup(deleted.labelGroup))
+                } else {
+                    labelGroups
+                },
             )
         }
 
@@ -182,10 +198,22 @@ class InMemoryAlarmRepository(
             val current = labels.findLabel(name) ?: return null
             if ((labels - current).findLabel(cleaned) != null) return null
             val color = if (changes.color == null) labelColors[current] else changes.color.argb
+            val group =
+                if (changes.group == null) labelGroups[current] else findGroup(changes.group.name)
+            val isGroupEnabled = changes.isGroupEnabled.takeIf { group != null }
+            val ownChanges = changes.copy(isEnabled = changes.isEnabled ?: isGroupEnabled)
+            val others = labelGroups.filterValues { it == group }.keys - current
             return copy(
-                alarms = alarmsWith(current, newLabel = cleaned, changes),
+                alarms = alarmsWith(current, newLabel = cleaned, ownChanges).map {
+                    if (isGroupEnabled != null && it.label in others) {
+                        it.copy(isEnabled = isGroupEnabled)
+                    } else {
+                        it
+                    }
+                },
                 labels = labels.map { if (it == current) cleaned else it },
                 labelColors = (labelColors - current).with(cleaned, color),
+                labelGroups = (labelGroups - current).with(cleaned, group),
                 deletedLabels = deletedLabels.mapValues { (_, label) ->
                     if (label.name == current) label.copy(name = cleaned) else label
                 },
@@ -199,13 +227,24 @@ class InMemoryAlarmRepository(
                 alarms = alarmsWith(current, newLabel = null),
                 labels = labels - current,
                 labelColors = labelColors - current,
+                labelGroups = labelGroups - current,
                 deletedLabels = deletedLabels.filterValues { it.name != current },
             )
         }
 
         private fun withoutUnusedLabels(): State {
             val used = labels.filter { label -> alarms.any { it.label == label } }
-            return copy(labels = used, labelColors = labelColors.filterKeys { it in used })
+            return copy(
+                labels = used,
+                labelColors = labelColors.filterKeys { it in used },
+                labelGroups = labelGroups.filterKeys { it in used },
+            )
+        }
+
+        /** The group [name] as its labels have it, or tidied up if it is new. */
+        private fun findGroup(name: String?): String? {
+            val cleaned = name?.let(::cleanLabel) ?: return null
+            return labelGroups.values.toList().findLabel(cleaned) ?: cleaned
         }
 
         private fun alarmsWith(
@@ -241,8 +280,9 @@ class InMemoryAlarmRepository(
         fun List<String>.with(label: DeletedLabel): List<String> =
             toMutableList().apply { add(label.position.coerceIn(0, size), label.name) }
 
-        fun Map<String, Int>.with(label: String, color: Int?): Map<String, Int> =
-            if (color == null) this else this + (label to color)
+        /** This map with [value] for [label], if there is one. */
+        fun <T : Any> Map<String, T>.with(label: String, value: T?): Map<String, T> =
+            if (value == null) this else this + (label to value)
     }
 }
 

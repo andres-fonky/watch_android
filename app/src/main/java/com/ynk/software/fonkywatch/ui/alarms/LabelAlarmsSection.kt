@@ -47,10 +47,10 @@ internal fun LabelAlarmsSection(
     val sound = changes.sound ?: alarms?.sound
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        EnabledRow(
-            // Mixed alarms look on, so that the first tap turns all of them off.
-            isChecked = isEnabled ?: hasAlarms,
-            isMixed = hasAlarms && isEnabled == null,
+        AlarmsSwitchRow(
+            title = stringResource(R.string.label_alarms_title),
+            status = if (hasAlarms) null else stringResource(R.string.label_alarms_none),
+            isEnabled = isEnabled,
             hasAlarms = hasAlarms,
             onClick = { onEdit { toggleEnabled(alarms) } },
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -77,16 +77,22 @@ internal fun LabelAlarmsSection(
     }
 }
 
-/** The title of the section, with the switch for all the alarms. */
+/**
+ * The [title] of some alarms, with the switch for all of them.
+ *
+ * @param status the text below the title, unless the alarms are mixed, which is said instead.
+ * @param isEnabled what the alarms share, or null if they are mixed.
+ */
 @Composable
-private fun EnabledRow(
-    isChecked: Boolean,
-    isMixed: Boolean,
+internal fun AlarmsSwitchRow(
+    title: String,
+    status: String?,
+    isEnabled: Boolean?,
     hasAlarms: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val title = stringResource(R.string.label_alarms_title)
+    val isMixed = hasAlarms && isEnabled == null
     val mixed = stringResource(R.string.label_alarms_mixed)
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -97,16 +103,11 @@ private fun EnabledRow(
             modifier = Modifier.weight(1f).semantics(mergeDescendants = true) { heading() },
         ) {
             Text(text = title, style = MaterialTheme.typography.titleMedium)
-            StatusText(
-                when {
-                    !hasAlarms -> stringResource(R.string.label_alarms_none)
-                    isMixed -> mixed
-                    else -> null
-                },
-            )
+            StatusText(if (isMixed) mixed else status)
         }
         Switch(
-            checked = isChecked,
+            // Mixed alarms look on, so that the first tap turns all of them off.
+            checked = hasAlarms && isEnabled ?: true,
             onCheckedChange = { onClick() },
             modifier = Modifier.semantics {
                 contentDescription = title

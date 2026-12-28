@@ -43,14 +43,23 @@ fun alarmDaysText(alarm: Alarm, now: LocalTime): AlarmDaysText {
         )
         else -> AlarmDaysText(
             text = if (days == weekend) stringResource(R.string.days_weekend) else shortText(days),
-            description = stringResource(
-                R.string.days_list_description,
-                names.dropLast(1).joinToString(", "),
-                names.last(),
-            ),
+            description = spokenList(names),
         )
     }
 }
+
+/** The [items], of which there is at least one, as TalkBack reads them: "A, B and C". */
+@Composable
+internal fun spokenList(items: List<String>): String =
+    if (items.size == 1) {
+        items.single()
+    } else {
+        stringResource(
+            R.string.days_list_description,
+            items.dropLast(1).joinToString(", "),
+            items.last(),
+        )
+    }
 
 @get:StringRes
 private val OneTimeAlarmDay.textRes: Int

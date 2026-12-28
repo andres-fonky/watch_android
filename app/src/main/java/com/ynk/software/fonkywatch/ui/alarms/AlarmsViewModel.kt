@@ -33,13 +33,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * @property alarms the alarms that match the selected day and label, in the order to show them.
+ * @property alarms the alarms that match the selected day and label or group, in the order to show
+ * them.
+ * @property labels all the labels, from the oldest to the newest.
+ * @property selectedGroup the group whose labels are shown. Never at the same time as
+ * [selectedLabel].
  * @property hasAlarms whether any alarm exists, even if the filter hides it.
  * @property alarmCounts how many alarms use each label, also those that the filter hides. A label
  * that no alarm uses is not in it.
  * @property labelAlarms what the alarms of each label share, with the same labels and alarms as
  * [alarmCounts].
  * @property labelColors the opaque ARGB color of each label, without those that have none.
+ * @property labelGroups the group of each label, without those that have none.
  * @property deletedAlarm the last deleted alarm, while it can still be brought back.
  * @property scheduledRing what the last change scheduled, until the user is told.
  */
@@ -48,11 +53,13 @@ data class AlarmsUiState(
     val labels: List<String> = emptyList(),
     val selectedDay: DayOfWeek? = null,
     val selectedLabel: String? = null,
+    val selectedGroup: String? = null,
     val hasAlarms: Boolean = false,
     val isLoading: Boolean = true,
     val alarmCounts: Map<String, Int> = emptyMap(),
     val labelAlarms: Map<String, LabelAlarms> = emptyMap(),
     val labelColors: Map<String, Int> = emptyMap(),
+    val labelGroups: Map<String, String> = emptyMap(),
     val deletedAlarm: DeletedAlarm? = null,
     val scheduledRing: ScheduledRing? = null,
 )
@@ -91,7 +98,12 @@ class AlarmsViewModel(
     private val soundRepository: AlarmSoundRepository,
 ) : ViewModel() {
 
-    private data class Filter(val day: DayOfWeek? = null, val label: String? = null)
+    /** At most one of [label] and [group] is set. */
+    private data class Filter(
+        val day: DayOfWeek? = null,
+        val label: String? = null,
+        val group: String? = null,
+    )
 
     private val filter = MutableStateFlow(Filter())
 
@@ -105,27 +117,36 @@ class AlarmsViewModel(
     val uiState: StateFlow<AlarmsUiState> = combine(
         repository.getAlarmsStream(),
         // Together, because combine takes five flows at most.
-        combine(repository.getLabelsStream(), repository.getLabelColorsStream(), ::Pair),
+        combine(
+            repository.getLabelsStream(),
+            repository.getLabelColorsStream(),
+            repository.getLabelGroupsStream(),
+            ::Triple,
+        ),
         filter,
         deletedAlarm,
         scheduledRing,
-    ) { alarms, (labels, labelColors), filter, deletedAlarm, scheduledRing ->
-        // A label that no longer exists has no chip to clear it, so it must not filter.
+    ) { alarms, (labels, labelColors, labelGroups), filter, deletedAlarm, scheduledRing ->
+        // What no longer exists cannot be tapped to clear it, so it must not filter.
         val selectedLabel = filter.label?.takeIf { it in labels }
+        val selectedGroup = filter.group?.takeIf { it in groupsOf(labels, labelGroups) }
         val alarmsByLabel = alarms.groupByLabel()
         AlarmsUiState(
             alarms = alarms
                 .filter { filter.day == null || filter.day in it.days }
                 .filter { selectedLabel == null || it.label == selectedLabel }
+                .filter { selectedGroup == null || labelGroups[it.label] == selectedGroup }
                 .sortedWith(compareBy(Alarm::time, Alarm::id)),
             labels = labels,
             selectedDay = filter.day,
             selectedLabel = selectedLabel,
+            selectedGroup = selectedGroup,
             hasAlarms = alarms.isNotEmpty(),
             isLoading = false,
             alarmCounts = alarmsByLabel.mapValues { (_, alarms) -> alarms.size },
             labelAlarms = alarmsByLabel.mapValues { (_, alarms) -> alarms.sharedValues() },
             labelColors = labelColors,
+            labelGroups = labelGroups,
             deletedAlarm = deletedAlarm,
             scheduledRing = scheduledRing,
         )
@@ -152,8 +173,14 @@ class AlarmsViewModel(
         filter.update { it.copy(day = if (it.day == day) null else day) }
     }
 
+    /** Shows only the alarms of [label], instead of those of a group, or stops doing it. */
     fun toggleLabel(label: String) {
-        filter.update { it.copy(label = if (it.label == label) null else label) }
+        filter.update { it.copy(label = if (it.label == label) null else label, group = null) }
+    }
+
+    /** Shows only the alarms of the labels in [group], instead of those of a label, or stops. */
+    fun toggleGroup(group: String) {
+        filter.update { it.copy(label = null, group = if (it.group == group) null else group) }
     }
 
     /** Adds [alarm] and clears the filters that would hide it. */
@@ -189,37 +216,43 @@ class AlarmsViewModel(
     }
 
     /**
-     * Deletes the alarm with this [id], and clears the label filter if its label is gone with it.
+     * Deletes the alarm with this [id], and clears the label or group filter if it is gone with it.
      * Until the next one is deleted, [undoDelete] restores it.
      */
     fun deleteAlarm(id: Long) {
         dropScheduledRing()
         viewModelScope.launch {
             repository.deleteAlarm(id)?.let { deletedAlarm.value = it }
-            clearLabelFilterIfGone()
+            clearLabelFiltersIfGone()
         }
     }
 
     /**
-     * Deletes the alarms with these [ids], and clears the label filter if its label is gone with
-     * them. It cannot be undone, but [undoDelete] still restores the last one of [deleteAlarm].
+     * Deletes the alarms with these [ids], and clears the label or group filter if it is gone
+     * with them. It cannot be undone, but [undoDelete] still restores the last one of [deleteAlarm].
      */
     fun deleteAlarms(ids: Set<Long>) {
         dropScheduledRing()
         viewModelScope.launch {
             repository.deleteAlarms(ids)
-            clearLabelFilterIfGone()
+            clearLabelFiltersIfGone()
         }
     }
 
     /**
-     * Gives the alarms with these [ids] the label [label] and clears the label filter if it would
-     * hide them.
+     * Gives the alarms with these [ids] the label [label] and clears the label or group filter if
+     * it would hide them.
      */
     fun setLabel(ids: Set<Long>, label: String) {
         viewModelScope.launch {
             val stored = repository.setLabel(ids, label) ?: return@launch
-            filter.update { if (it.label == stored) it else it.copy(label = null) }
+            val group = groupOf(stored)
+            filter.update { filter ->
+                filter.copy(
+                    label = filter.label?.takeIf { it == stored },
+                    group = filter.group?.takeIf { it == group },
+                )
+            }
         }
     }
 
@@ -248,16 +281,19 @@ class AlarmsViewModel(
 
     /**
      * Renames the label [name], also in its alarms, and applies [changes] to it and to them. If it
-     * is the selected filter, it stays selected.
+     * is the selected filter, it stays selected. A selected group does too, while it has labels.
      */
     fun updateLabel(name: String, newName: String, changes: LabelChanges = LabelChanges()) {
-        if (changes.isEnabled == false) dropScheduledRing()
-        // A new name, color or sound schedules nothing, so it must not silence the change before.
-        val schedules = changes.isEnabled != null || changes.days != null
+        if (changes.turnsAlarmsOff) dropScheduledRing()
+        // A new name, color, group or sound schedules nothing, so it must not silence the change before.
+        val schedules = changes.isEnabled != null ||
+            changes.isGroupEnabled != null ||
+            changes.days != null
         val change = if (schedules) ++lastRingChange else lastRingChange
         viewModelScope.launch {
             val dueTimes = repository.updateLabel(name, newName, changes) ?: return@launch
             filter.update { if (it.label == name) it.copy(label = cleanLabel(newName)) else it }
+            clearLabelFiltersIfGone()
             val nearest = dueTimes.minOrNull()
             if (nearest != null && change == lastRingChange) {
                 scheduledRing.value = ScheduledRing(nearest, isNextOfSeveral = dueTimes.size > 1)
@@ -269,8 +305,7 @@ class AlarmsViewModel(
     fun deleteLabel(name: String) {
         viewModelScope.launch {
             repository.deleteLabel(name)
-            // If not, a new label with the same name would start selected.
-            filter.update { if (it.label == name) it.copy(label = null) else it }
+            clearLabelFiltersIfGone()
         }
     }
 
@@ -312,17 +347,28 @@ class AlarmsViewModel(
         scheduledRing.value = null
     }
 
-    /** If not, a new label with the same name would start selected. */
-    private suspend fun clearLabelFilterIfGone() {
+    /** If not, a new label or group with the same name would start selected. */
+    private suspend fun clearLabelFiltersIfGone() {
         val labels = repository.getLabelsStream().first()
-        filter.update { if (it.label in labels) it else it.copy(label = null) }
+        val groups = groupsOf(labels, repository.getLabelGroupsStream().first())
+        filter.update { filter ->
+            filter.copy(
+                label = filter.label?.takeIf { it in labels },
+                group = filter.group?.takeIf { it in groups },
+            )
+        }
     }
 
-    private fun clearFiltersThatHide(alarm: Alarm) {
+    private suspend fun groupOf(label: String?): String? =
+        repository.getLabelGroupsStream().first()[label]
+
+    private suspend fun clearFiltersThatHide(alarm: Alarm) {
+        val group = groupOf(alarm.label)
         filter.update { filter ->
             Filter(
                 day = filter.day?.takeIf { it in alarm.days },
                 label = filter.label?.takeIf { it == alarm.label },
+                group = filter.group?.takeIf { it == group },
             )
         }
     }
@@ -339,6 +385,14 @@ class AlarmsViewModel(
         }
     }
 }
+
+/** Whether it turns off alarms of the label or of its group. */
+internal val LabelChanges.turnsAlarmsOff: Boolean
+    get() = isEnabled == false || isGroupEnabled == false
+
+/** The groups that [labels] have. A group exists only while some label is in it. */
+private fun groupsOf(labels: List<String>, labelGroups: Map<String, String>): Set<String> =
+    labels.mapNotNullTo(mutableSetOf()) { labelGroups[it] }
 
 private fun List<Alarm>.groupByLabel(): Map<String, List<Alarm>> =
     mapNotNull { alarm -> alarm.label?.let { it to alarm } }.groupBy({ it.first }, { it.second })

@@ -73,6 +73,52 @@ class LanguagesTest {
     }
 
     @Test
+    fun groupTexts_areInTheLanguageOfThePhone() {
+        val spanishTexts = listOf(
+            "Grupo Casa: Medicinas",
+            "Grupo",
+            "Nombre del grupo",
+            "Sin grupo",
+            "Alarmas de este grupo",
+            "Desplegado",
+            "Oculto",
+            "Mostrar todos los grupos",
+            "Mostrar menos grupos",
+        )
+        assertEquals(spanishTexts, groupTexts("es-ES"))
+        assertEquals(spanishTexts, groupTexts("es-MX"))
+        assertEquals(
+            listOf(
+                "Group Casa: Medicinas",
+                "Group",
+                "Group name",
+                "No group",
+                "Alarms in this group",
+                "Expanded",
+                "Hidden",
+                "Show all groups",
+                "Show fewer groups",
+            ),
+            groupTexts("en-US"),
+        )
+    }
+
+    private fun groupTexts(languages: String): List<String> {
+        val localized = localizedContext(languages)
+        return listOf(
+            localized.getString(R.string.alarms_group_description, "Casa", "Medicinas"),
+            localized.getString(R.string.label_group),
+            localized.getString(R.string.label_group_name),
+            localized.getString(R.string.label_group_none),
+            localized.getString(R.string.label_group_alarms_title),
+            localized.getString(R.string.label_group_expanded),
+            localized.getString(R.string.label_group_collapsed),
+            localized.getString(R.string.label_groups_show_all),
+            localized.getString(R.string.label_groups_show_fewer),
+        )
+    }
+
+    @Test
     fun deletedAlarmTexts_areInTheLanguageOfThePhone() {
         assertEquals(listOf("Alarma eliminada", "Deshacer"), deletedAlarmTexts("es-ES"))
         assertEquals(listOf("Alarm deleted", "Undo"), deletedAlarmTexts("en-US"))

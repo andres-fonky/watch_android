@@ -12,6 +12,8 @@ import com.ynk.software.fonkywatch.data.labelKey
  * @property key the [labelKey] of [name], so that two labels never differ only in case. SQLite's
  * own way to ignore case only works for ASCII.
  * @property color an opaque ARGB color, or null for none.
+ * @property groupName the group it belongs to, or null for none. A group exists only while a label
+ * names it. All its labels have it written the same, so that SQL can compare it.
  */
 @Entity(tableName = "labels", indices = [Index("name_key", unique = true)])
 data class LabelEntity(
@@ -19,4 +21,5 @@ data class LabelEntity(
     val name: String,
     @ColumnInfo(name = "name_key") val key: String = labelKey(name),
     val color: Int? = null,
+    @ColumnInfo(name = "group_name") val groupName: String? = null,
 )

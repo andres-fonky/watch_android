@@ -184,6 +184,7 @@ fun AlarmsScreen(
                 problem = permissions.problem,
                 onProblemClick = { if (!isWindowOpen()) permissions.onProblemClick() },
                 onLabelLongClick = { label -> if (!isWindowOpen()) editedLabel = label },
+                onGroupClick = viewModel::toggleGroup,
                 snackbarHostState = snackbarHostState,
                 selectedIds = selection,
                 onAlarmLongClick = { alarm -> if (!isWindowOpen()) toggleSelected(alarm) },
@@ -202,12 +203,17 @@ fun AlarmsScreen(
     // Not while loading: without the other labels and the count, the window would be wrong.
     editedLabel?.takeUnless { uiState.isLoading }?.let { label ->
         val phoneSounds by viewModel.phoneSounds.collectAsStateWithLifecycle()
+        val locale = LocalConfiguration.current.locales[0]
         EditLabelDialog(
             label = label,
             otherLabels = uiState.labels - label,
             alarmCount = uiState.alarmCounts[label] ?: 0,
             alarms = uiState.labelAlarms[label],
             color = uiState.labelColors[label],
+            group = uiState.labelGroups[label],
+            groups = remember(uiState, label, locale) {
+                uiState.groupAlarmsWithout(label, locale)
+            },
             phoneSounds = phoneSounds,
             samplePlayer = samplePlayer,
             onAccept = { newName, changes ->
@@ -215,7 +221,7 @@ fun AlarmsScreen(
                 editedLabel?.let { name ->
                     editedLabel = null
                     if (newName != name || changes != LabelChanges()) {
-                        if (changes.isEnabled == false) ringToast.cancel()
+                        if (changes.turnsAlarmsOff) ringToast.cancel()
                         viewModel.updateLabel(name, newName, changes)
                     }
                 }
@@ -337,6 +343,7 @@ fun AlarmsScreen(
     problem: AlarmProblem? = null,
     onProblemClick: () -> Unit = {},
     onLabelLongClick: (String) -> Unit = {},
+    onGroupClick: (String) -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     selectedIds: Set<Long> = emptySet(),
     onAlarmLongClick: (Alarm) -> Unit = {},
@@ -346,10 +353,14 @@ fun AlarmsScreen(
     onCancelSelection: () -> Unit = {},
 ) {
     val isSelecting = selectedIds.isNotEmpty()
+    val locale = LocalConfiguration.current.locales[0]
+    val (groups, ungroupedLabels) = remember(uiState.labels, uiState.labelGroups, locale) {
+        groupLabels(uiState.labels, uiState.labelGroups, locale)
+    }
     TitledScreen(
         // Only the number, because four buttons leave no room for more on a small phone.
         title = if (isSelecting) {
-            String.format(LocalConfiguration.current.locales[0], "%d", selectedIds.size)
+            String.format(locale, "%d", selectedIds.size)
         } else {
             stringResource(R.string.alarms_title)
         },
@@ -407,20 +418,36 @@ fun AlarmsScreen(
             }
             if (uiState.isLoading) return@LazyColumn
 
-            item(key = "labels") {
-                if (uiState.labels.isEmpty()) {
+            items(groups, key = { "group:${it.name}" }) { group ->
+                LabelGroupFilter(
+                    group = group,
+                    isSelected = group.name == uiState.selectedGroup,
+                    selectedLabel = uiState.selectedLabel,
+                    onGroupClick = { onGroupClick(group.name) },
+                    onLabelClick = onLabelClick,
+                    modifier = itemModifier,
+                    onLabelLongClick = onLabelLongClick,
+                    isLongClickEnabled = !isSelecting,
+                )
+            }
+            if (uiState.labels.isEmpty()) {
+                item(key = "labels") {
                     Text(
                         text = stringResource(R.string.alarms_no_labels),
                         modifier = itemModifier,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                } else {
+                }
+            } else if (ungroupedLabels.isNotEmpty()) {
+                item(key = "labels") {
                     LabelFilter(
-                        labels = uiState.labels,
+                        labels = ungroupedLabels,
                         selectedLabel = uiState.selectedLabel,
                         onLabelClick = onLabelClick,
-                        modifier = itemModifier,
+                        // Below the groups, it starts where their names do.
+                        modifier = itemModifier
+                            .padding(start = if (groups.isEmpty()) 0.dp else 12.dp),
                         onLabelLongClick = onLabelLongClick,
                         isLongClickEnabled = !isSelecting,
                     )
@@ -619,4 +646,42 @@ private fun AlarmsManyLabelsPreview() {
 @Composable
 private fun AlarmsProblemPreview() {
     AlarmsScreenPreview(previewState, problem = AlarmProblem.NOTIFICATIONS)
+}
+
+private val previewGroupsState = previewState.copy(
+    labels = listOf(
+        "Trabajo", "Medicinas", "Finde", "Gimnasio", "Colegio", "Correr", "Basura", "Natación",
+        "Pádel",
+    ),
+    labelGroups = mapOf(
+        "Medicinas" to "Casa",
+        "Colegio" to "Casa",
+        "Basura" to "Casa",
+        "Gimnasio" to "Deporte",
+        "Correr" to "Deporte",
+        "Natación" to "Deporte",
+        "Pádel" to "Deporte",
+    ),
+)
+
+@Preview(name = "Groups", locale = "es")
+@Preview(name = "Groups, dark", locale = "es", uiMode = UI_MODE_NIGHT_YES)
+@Preview(name = "Groups, large text", locale = "es", widthDp = 320, fontScale = 2f)
+@Composable
+private fun AlarmsGroupsPreview() {
+    AlarmsScreenPreview(previewGroupsState)
+}
+
+@Preview(name = "Selected group", locale = "es")
+@Preview(name = "Selected group, dark", locale = "es", uiMode = UI_MODE_NIGHT_YES)
+@Preview(name = "Selected group, large text", locale = "es", widthDp = 320, fontScale = 2f)
+@Composable
+private fun AlarmsSelectedGroupPreview() {
+    AlarmsScreenPreview(previewGroupsState.copy(selectedGroup = "Casa"))
+}
+
+@Preview(name = "Selected label in a group", locale = "es")
+@Composable
+private fun AlarmsSelectedLabelInGroupPreview() {
+    AlarmsScreenPreview(previewGroupsState.copy(selectedLabel = "Pádel"))
 }
