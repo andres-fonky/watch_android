@@ -981,21 +981,6 @@ class RoomAlarmRepositoryTest {
     }
 
     @Test
-    fun labelGroups_emitOnlyWhenTheyChange() = runTest {
-        val emissions = collect(repository.getLabelGroupsStream())
-        assertEquals(emptyMap<String, String>(), emissions.receive())
-
-        repository.addAlarm(gymAlarm)
-        setGroup("Gym", "Sport")
-        assertEquals(mapOf("Gym" to "Sport"), emissions.receive())
-
-        addLabels("Work")
-        setColor("Gym", RED)
-        repository.updateLabel("Gym", "Pool")
-        assertEquals(mapOf("Pool" to "Sport"), emissions.receive())
-    }
-
-    @Test
     fun labelGroups_areStillThereAfterClosingAndOpeningTheDatabase() = runTest {
         val firstRun = FonkyWatchDatabase.open(context)
         try {
@@ -1009,11 +994,14 @@ class RoomAlarmRepositoryTest {
         val secondRun = FonkyWatchDatabase.open(context)
         try {
             val repository = RoomAlarmRepository(secondRun, FakeAlarmScheduler(), FakeRingStore())
-            assertEquals(mapOf("Gym" to "música"), repository.getLabelGroupsStream().first())
+            assertEquals(
+                listOf(Label("Gym", group = "música"), Label("Work")),
+                repository.getLabelsStream().first(),
+            )
             repository.updateLabel("Work", "Work", LabelChanges(group = LabelGroup("MÚSICA")))
             assertEquals(
-                mapOf("Gym" to "música", "Work" to "música"),
-                repository.getLabelGroupsStream().first(),
+                listOf(Label("Gym", group = "música"), Label("Work", group = "música")),
+                repository.getLabelsStream().first(),
             )
         } finally {
             secondRun.close()
@@ -1055,35 +1043,33 @@ class RoomAlarmRepositoryTest {
     }
 
     @Test
-    fun labels_emitAfterEveryChange() = runTest {
+    fun labels_emitOnceAfterEveryChange() = runTest {
         val emissions = collect(repository.getLabelsStream())
-        assertEquals(emptyList<String>(), emissions.receive())
+        assertEquals(emptyList<Label>(), emissions.receive())
 
         repository.addAlarm(gymAlarm.copy(label = "Work"))
-        assertEquals(listOf("Work"), emissions.receive())
+        assertEquals(listOf(Label("Work")), emissions.receive())
 
         val gym = repository.addAlarm(gymAlarm)
-        assertEquals(listOf("Work", "Gym"), emissions.receive())
+        assertEquals(listOf(Label("Work"), Label("Gym")), emissions.receive())
+
+        setColor("Gym", RED)
+        assertEquals(listOf(Label("Work"), Label("Gym", color = RED)), emissions.receive())
+
+        // Changes no label.
+        repository.setEnabled(gym.id, false)
+        setGroup("Gym", "Sport")
+        assertEquals(listOf(Label("Work"), Label("Gym", RED, "Sport")), emissions.receive())
+
+        // The new name never comes without its color and group.
+        repository.updateLabel("Gym", "Pool")
+        assertEquals(listOf(Label("Work"), Label("Pool", RED, "Sport")), emissions.receive())
 
         repository.deleteLabel("Work")
-        assertEquals(listOf("Gym"), emissions.receive())
+        assertEquals(listOf(Label("Pool", RED, "Sport")), emissions.receive())
 
         repository.deleteAlarm(gym.id)
-        assertEquals(emptyList<String>(), emissions.receive())
-    }
-
-    @Test
-    fun labelColors_emitOnlyWhenTheyChange() = runTest {
-        val emissions = collect(repository.getLabelColorsStream())
-        assertEquals(emptyMap<String, Int>(), emissions.receive())
-
-        repository.addAlarm(gymAlarm)
-        setColor("Gym", RED)
-        assertEquals(mapOf("Gym" to RED), emissions.receive())
-
-        repository.addAlarm(gymAlarm.copy(label = "Work"))
-        repository.updateLabel("Gym", "Pool")
-        assertEquals(mapOf("Pool" to RED), emissions.receive())
+        assertEquals(emptyList<Label>(), emissions.receive())
     }
 
     @Test
@@ -1138,7 +1124,7 @@ class RoomAlarmRepositoryTest {
         try {
             val repository = RoomAlarmRepository(secondRun, FakeAlarmScheduler(), FakeRingStore())
             assertEquals(expected, repository.getAlarmsStream().first())
-            assertEquals(listOf("Pool"), repository.getLabelsStream().first())
+            assertEquals(listOf(Label("Pool")), repository.getLabelsStream().first())
         } finally {
             secondRun.close()
         }
@@ -1161,16 +1147,21 @@ class RoomAlarmRepositoryTest {
 
     private suspend fun alarms(): List<Alarm> = repository.getAlarmsStream().first()
 
-    private suspend fun labels(): List<String> = repository.getLabelsStream().first()
+    private suspend fun labels(): List<String> = repository.getLabelsStream().first().map { it.name }
 
-    private suspend fun labelColors(): Map<String, Int> = repository.getLabelColorsStream().first()
+    private suspend fun labelColors(): Map<String, Int> =
+        repository.getLabelsStream().first()
+            .mapNotNull { label -> label.color?.let { label.name to it } }
+            .toMap()
 
     private suspend fun setColor(label: String, color: Int?) {
         assertNotNull(repository.updateLabel(label, label, LabelChanges(color = LabelColor(color))))
     }
 
     private suspend fun labelGroups(): Map<String, String> =
-        repository.getLabelGroupsStream().first()
+        repository.getLabelsStream().first()
+            .mapNotNull { label -> label.group?.let { label.name to it } }
+            .toMap()
 
     private suspend fun setGroup(label: String, group: String?) {
         assertNotNull(repository.updateLabel(label, label, LabelChanges(group = LabelGroup(group))))

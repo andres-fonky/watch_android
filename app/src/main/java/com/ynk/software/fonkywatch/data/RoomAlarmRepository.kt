@@ -62,23 +62,9 @@ class RoomAlarmRepository(
             .map { alarms -> alarms.map(AlarmWithLabel::toAlarm) }
             .distinctUntilChanged()
 
-    override fun getLabelsStream(): Flow<List<String>> =
-        labelDao.getNamesStream().distinctUntilChanged()
-
-    override fun getLabelColorsStream(): Flow<Map<String, Int>> =
-        labelDao.getColoredLabelsStream()
-            .map { labels ->
-                buildMap { labels.forEach { label -> label.color?.let { put(label.name, it) } } }
-            }
-            .distinctUntilChanged()
-
-    override fun getLabelGroupsStream(): Flow<Map<String, String>> =
-        labelDao.getGroupedLabelsStream()
-            .map { labels ->
-                buildMap {
-                    labels.forEach { label -> label.groupName?.let { put(label.name, it) } }
-                }
-            }
+    override fun getLabelsStream(): Flow<List<Label>> =
+        labelDao.getLabelsStream()
+            .map { labels -> labels.map { Label(it.name, it.color, it.groupName) } }
             .distinctUntilChanged()
 
     // Not calculated again, because only the stored one takes the skipped day into account.

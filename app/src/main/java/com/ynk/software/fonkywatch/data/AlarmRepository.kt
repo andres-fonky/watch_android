@@ -8,13 +8,7 @@ interface AlarmRepository {
     fun getAlarmsStream(): Flow<List<Alarm>>
 
     /** All labels from the oldest to the newest. Each one has at least one alarm. */
-    fun getLabelsStream(): Flow<List<String>>
-
-    /** The opaque ARGB color of each label by its name. Labels without a color are not in it. */
-    fun getLabelColorsStream(): Flow<Map<String, Int>>
-
-    /** The group of each label by the label's name. Labels without a group are not in it. */
-    fun getLabelGroupsStream(): Flow<Map<String, String>>
+    fun getLabelsStream(): Flow<List<Label>>
 
     /**
      * When the alarm with this [id] rings next, in epoch milliseconds, without the day that the

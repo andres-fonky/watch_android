@@ -30,14 +30,10 @@ class InMemoryAlarmRepository(
     override fun getAlarmsStream(): Flow<List<Alarm>> =
         state.map { it.alarms }.distinctUntilChanged()
 
-    override fun getLabelsStream(): Flow<List<String>> =
-        state.map { it.labels }.distinctUntilChanged()
-
-    override fun getLabelColorsStream(): Flow<Map<String, Int>> =
-        state.map { it.labelColors }.distinctUntilChanged()
-
-    override fun getLabelGroupsStream(): Flow<Map<String, String>> =
-        state.map { it.labelGroups }.distinctUntilChanged()
+    override fun getLabelsStream(): Flow<List<Label>> =
+        state.map { state ->
+            state.labels.map { Label(it, state.labelColors[it], state.labelGroups[it]) }
+        }.distinctUntilChanged()
 
     override suspend fun getNextRingAt(id: Long): Long? =
         state.value.alarms.find { it.id == id && it.isEnabled }?.let { dueTimes[it.id] }

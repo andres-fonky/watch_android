@@ -5,6 +5,7 @@ import com.ynk.software.fonkywatch.data.AlarmRepository
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmSoundRepository
 import com.ynk.software.fonkywatch.data.DeletedAlarm
+import com.ynk.software.fonkywatch.data.Label
 import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.LabelColor
 import com.ynk.software.fonkywatch.data.LabelGroup
@@ -21,6 +22,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.update
@@ -1547,11 +1549,10 @@ private class FakeAlarmRepository : AlarmRepository {
 
     override fun getAlarmsStream(): Flow<List<Alarm>> = alarms.filterNotNull()
 
-    override fun getLabelsStream(): Flow<List<String>> = labels
-
-    override fun getLabelColorsStream(): Flow<Map<String, Int>> = labelColors
-
-    override fun getLabelGroupsStream(): Flow<Map<String, String>> = labelGroups
+    override fun getLabelsStream(): Flow<List<Label>> =
+        combine(labels, labelColors, labelGroups) { labels, colors, groups ->
+            labels.map { Label(it, colors[it], groups[it]) }
+        }
 
     override suspend fun getNextRingAt(id: Long): Long? =
         alarms.value.orEmpty().find { it.id == id && it.isEnabled }?.let { dueTimes[it.id] }

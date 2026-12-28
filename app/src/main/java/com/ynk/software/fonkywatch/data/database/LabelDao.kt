@@ -10,16 +10,8 @@ import kotlinx.coroutines.flow.Flow
 interface LabelDao {
 
     /** From the oldest label to the newest. */
-    @Query("SELECT name FROM labels ORDER BY id")
-    fun getNamesStream(): Flow<List<String>>
-
-    /** Only the labels that have a color, from the oldest to the newest. */
-    @Query("SELECT * FROM labels WHERE color IS NOT NULL ORDER BY id")
-    fun getColoredLabelsStream(): Flow<List<LabelEntity>>
-
-    /** Only the labels that belong to a group, from the oldest to the newest. */
-    @Query("SELECT * FROM labels WHERE group_name IS NOT NULL ORDER BY id")
-    fun getGroupedLabelsStream(): Flow<List<LabelEntity>>
+    @Query("SELECT * FROM labels ORDER BY id")
+    fun getLabelsStream(): Flow<List<LabelEntity>>
 
     /** Each group once, in no particular order. */
     @Query("SELECT DISTINCT group_name FROM labels WHERE group_name IS NOT NULL")

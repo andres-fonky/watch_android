@@ -11,6 +11,7 @@ import com.ynk.software.fonkywatch.data.AlarmRepository
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmSoundRepository
 import com.ynk.software.fonkywatch.data.DeletedAlarm
+import com.ynk.software.fonkywatch.data.Label
 import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.PhoneAlarmSoundRepository
@@ -116,20 +117,16 @@ class AlarmsViewModel(
 
     val uiState: StateFlow<AlarmsUiState> = combine(
         repository.getAlarmsStream(),
-        // Together, because combine takes five flows at most.
-        combine(
-            repository.getLabelsStream(),
-            repository.getLabelColorsStream(),
-            repository.getLabelGroupsStream(),
-            ::Triple,
-        ),
+        repository.getLabelsStream(),
         filter,
         deletedAlarm,
         scheduledRing,
-    ) { alarms, (labels, labelColors, labelGroups), filter, deletedAlarm, scheduledRing ->
+    ) { alarms, storedLabels, filter, deletedAlarm, scheduledRing ->
+        val labels = storedLabels.map { it.name }
+        val labelGroups = storedLabels.valuesByName { it.group }
         // What no longer exists cannot be tapped to clear it, so it must not filter.
         val selectedLabel = filter.label?.takeIf { it in labels }
-        val selectedGroup = filter.group?.takeIf { it in groupsOf(labels, labelGroups) }
+        val selectedGroup = filter.group?.takeIf { it in labelGroups.values }
         val alarmsByLabel = alarms.groupByLabel()
         AlarmsUiState(
             alarms = alarms
@@ -145,7 +142,7 @@ class AlarmsViewModel(
             isLoading = false,
             alarmCounts = alarmsByLabel.mapValues { (_, alarms) -> alarms.size },
             labelAlarms = alarmsByLabel.mapValues { (_, alarms) -> alarms.sharedValues() },
-            labelColors = labelColors,
+            labelColors = storedLabels.valuesByName { it.color },
             labelGroups = labelGroups,
             deletedAlarm = deletedAlarm,
             scheduledRing = scheduledRing,
@@ -350,17 +347,16 @@ class AlarmsViewModel(
     /** If not, a new label or group with the same name would start selected. */
     private suspend fun clearLabelFiltersIfGone() {
         val labels = repository.getLabelsStream().first()
-        val groups = groupsOf(labels, repository.getLabelGroupsStream().first())
         filter.update { filter ->
             filter.copy(
-                label = filter.label?.takeIf { it in labels },
-                group = filter.group?.takeIf { it in groups },
+                label = filter.label?.takeIf { name -> labels.any { it.name == name } },
+                group = filter.group?.takeIf { name -> labels.any { it.group == name } },
             )
         }
     }
 
     private suspend fun groupOf(label: String?): String? =
-        repository.getLabelGroupsStream().first()[label]
+        repository.getLabelsStream().first().find { it.name == label }?.group
 
     private suspend fun clearFiltersThatHide(alarm: Alarm) {
         val group = groupOf(alarm.label)
@@ -390,9 +386,9 @@ class AlarmsViewModel(
 internal val LabelChanges.turnsAlarmsOff: Boolean
     get() = isEnabled == false || isGroupEnabled == false
 
-/** The groups that [labels] have. A group exists only while some label is in it. */
-private fun groupsOf(labels: List<String>, labelGroups: Map<String, String>): Set<String> =
-    labels.mapNotNullTo(mutableSetOf()) { labelGroups[it] }
+/** The [value] of each label by the label's name, without those that have none. */
+private fun <T : Any> List<Label>.valuesByName(value: (Label) -> T?): Map<String, T> =
+    buildMap { this@valuesByName.forEach { label -> value(label)?.let { put(label.name, it) } } }
 
 private fun List<Alarm>.groupByLabel(): Map<String, List<Alarm>> =
     mapNotNull { alarm -> alarm.label?.let { it to alarm } }.groupBy({ it.first }, { it.second })

@@ -68,7 +68,7 @@ class MigrationTest {
                 listOf(AlarmWithLabel(gym, "Gym"), AlarmWithLabel(noon, null)),
                 database.alarmDao().getAlarmsStream().first(),
             )
-            assertEquals(listOf("Gym"), database.labelDao().getNamesStream().first())
+            assertEquals(listOf("Gym"), database.labelDao().getLabelsStream().first().map { it.name })
         } finally {
             database.close()
         }
@@ -125,7 +125,7 @@ class MigrationTest {
             )
             val gym = alarms.first().alarm
             assertEquals(1234L to 20000L, gym.nextRingAt to gym.skippedDate)
-            assertEquals(listOf("Gym", "Work"), database.labelDao().getNamesStream().first())
+            assertEquals(listOf("Gym", "Work"), database.labelDao().getLabelsStream().first().map { it.name })
         } finally {
             database.close()
         }

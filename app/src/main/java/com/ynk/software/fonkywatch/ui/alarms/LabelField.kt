@@ -14,7 +14,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.limitTypedLabel
 
-/** The field to type a label, or a group, which follows the same rules. An [errorMessage] is shown below it and read by TalkBack. */
+/**
+ * The field to type a label, or a group, which follows the same rules. An [errorMessage] is shown
+ * below it and read by TalkBack.
+ */
 @Composable
 internal fun LabelField(
     text: String,
