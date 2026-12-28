@@ -21,6 +21,9 @@ class ColorContrastTest {
         "Cancel and Stop" to (onTertiary to tertiary),
         "warning above the alarms" to (onErrorContainer to errorContainer),
         "selected label" to (onSecondaryContainer to secondaryContainer),
+        "name of a group" to (onSurface to surfaceContainerHigh),
+        "unselected label in a group" to (onSurfaceVariant to surfaceContainerHigh),
+        "name and labels of a selected group" to (onSecondaryContainer to secondaryContainer),
         "selected menu option" to (secondary to surfaceContainer),
         "other menu options" to (onSurfaceVariant to surfaceContainer),
         "menu of the three dots" to (onSurface to surfaceContainer),
@@ -41,6 +44,7 @@ class ColorContrastTest {
     private fun ColorScheme.shapePairs() = mapOf(
         "border of a day or switch" to (outline to surface),
         "border of a day or field in the window" to (outline to surfaceContainerHigh),
+        "border of a label in a group" to (outline to surfaceContainerHigh),
         "selected day and switch that is on" to (primary to surface),
         "selected day in the window" to (primary to surfaceContainerHigh),
     )

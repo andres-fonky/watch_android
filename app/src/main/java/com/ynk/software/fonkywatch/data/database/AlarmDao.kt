@@ -46,6 +46,16 @@ interface AlarmDao {
     )
     suspend fun getAlarmsOfLabel(labelId: Long): List<AlarmWithLabel>
 
+    /** The alarms of the labels in the group [groupName], except those of the label [labelId]. */
+    @Query(
+        """
+        SELECT alarms.*, labels.name AS label_name
+        FROM alarms JOIN labels ON labels.id = alarms.label_id
+        WHERE labels.group_name = :groupName AND labels.id != :labelId
+        """,
+    )
+    suspend fun getAlarmsOfOtherLabels(groupName: String, labelId: Long): List<AlarmWithLabel>
+
     /** The sounds of all the alarms, also the disabled ones. */
     @Query("SELECT DISTINCT sound_uri FROM alarms WHERE sound_uri IS NOT NULL")
     suspend fun getSoundUris(): List<String>

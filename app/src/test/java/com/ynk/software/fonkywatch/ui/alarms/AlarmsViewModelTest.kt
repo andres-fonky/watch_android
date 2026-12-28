@@ -5,8 +5,10 @@ import com.ynk.software.fonkywatch.data.AlarmRepository
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.AlarmSoundRepository
 import com.ynk.software.fonkywatch.data.DeletedAlarm
+import com.ynk.software.fonkywatch.data.Label
 import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.LabelColor
+import com.ynk.software.fonkywatch.data.LabelGroup
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.Vibration
 import com.ynk.software.fonkywatch.data.cleanLabel
@@ -20,6 +22,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.update
@@ -1153,6 +1156,222 @@ class AlarmsViewModelTest {
         assertRing(viewModel, dueAt = 400)
     }
 
+    @Test
+    fun groupFilter_showsTheAlarmsOfAllItsLabels_andASecondTapClearsIt() = runTest {
+        repository.setGroupedAlarms()
+        val viewModel = collectedViewModel()
+        assertEquals(DAILY_GROUP, viewModel.uiState.value.labelGroups)
+
+        viewModel.toggleGroup("Daily")
+        assertEquals("Daily", viewModel.uiState.value.selectedGroup)
+        assertEquals(listOf(1L, 2L, 3L), viewModel.shownIds())
+
+        viewModel.toggleGroup("Daily")
+        assertNull(viewModel.uiState.value.selectedGroup)
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), viewModel.shownIds())
+    }
+
+    @Test
+    fun dayAndGroupFilters_showOnlyTheAlarmsThatMatchBoth_andAreClearedApart() = runTest {
+        repository.setGroupedAlarms()
+        val viewModel = collectedViewModel()
+
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleGroup("Daily")
+        // The alarm of "Home" is on Mondays too.
+        assertEquals(listOf(1L, 2L), viewModel.shownIds())
+
+        viewModel.toggleGroup("Daily")
+        assertEquals(DayOfWeek.MONDAY, viewModel.uiState.value.selectedDay)
+        assertEquals(listOf(1L, 2L, 5L), viewModel.shownIds())
+    }
+
+    @Test
+    fun groupAndLabelFilters_replaceEachOther_andAnotherGroupReplacesIt() = runTest {
+        repository.setGroupedAlarms()
+        repository.labelGroups.update { it + ("Home" to "Family") }
+        val viewModel = collectedViewModel()
+
+        viewModel.toggleGroup("Daily")
+        viewModel.toggleLabel("Work")
+        assertFilters(viewModel, label = "Work")
+        assertEquals(listOf(1L, 3L), viewModel.shownIds())
+
+        viewModel.toggleGroup("Daily")
+        assertFilters(viewModel, group = "Daily")
+        assertEquals(listOf(1L, 2L, 3L), viewModel.shownIds())
+
+        viewModel.toggleGroup("Family")
+        assertFilters(viewModel, group = "Family")
+        assertEquals(listOf(5L), viewModel.shownIds())
+    }
+
+    @Test
+    fun selectedGroupThatDisappears_stopsFiltering() = runTest {
+        repository.setGroupedAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleGroup("Daily")
+
+        repository.labelGroups.value = emptyMap()
+
+        assertFilters(viewModel)
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), viewModel.shownIds())
+    }
+
+    @Test
+    fun groupFilter_staysWhileTheGroupHasALabel_andIsNotSelectedAgainIfItIsRecreated() = runTest {
+        val leave = LabelChanges(group = LabelGroup(null))
+        val waysToLeave = mapOf<String, AlarmsViewModel.() -> Unit>(
+            "take out" to {
+                updateLabel("Work", "Work", leave)
+                assertFilters(this, group = "Daily")
+                updateLabel("Sport", "Sport", leave)
+            },
+            "delete the labels" to {
+                deleteLabel("Work")
+                assertFilters(this, group = "Daily")
+                deleteLabel("Sport")
+            },
+            "delete the alarms" to {
+                deleteAlarm(1)
+                deleteAlarm(2)
+                assertFilters(this, group = "Daily")
+                deleteAlarm(3)
+            },
+            "delete several alarms" to { deleteAlarms(setOf(1, 2, 3)) },
+        )
+        waysToLeave.forEach { (way, leaveGroup) ->
+            repository.setGroupedAlarms()
+            val viewModel = collectedViewModel()
+            viewModel.toggleGroup("Daily")
+
+            viewModel.leaveGroup()
+            assertNull(way, viewModel.uiState.value.selectedGroup)
+
+            repository.labelGroups.value = mapOf("Home" to "Daily")
+            assertNull(way, viewModel.uiState.value.selectedGroup)
+            assertTrue(way, 5L in viewModel.shownIds())
+        }
+    }
+
+    @Test
+    fun updateLabel_canMoveALabelIntoTheSelectedGroup_andRenameIt() = runTest {
+        repository.setGroupedAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleGroup("Daily")
+
+        viewModel.updateLabel("Home", "House", LabelChanges(group = LabelGroup("DAILY")))
+
+        assertFilters(viewModel, group = "Daily")
+        assertEquals(DAILY_GROUP + ("House" to "Daily"), viewModel.uiState.value.labelGroups)
+        assertEquals(listOf(1L, 2L, 3L, 5L), viewModel.shownIds())
+    }
+
+    @Test
+    fun setLabel_keepsTheGroupFilterOnlyForALabelOfTheGroup() = runTest {
+        repository.setGroupedAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleGroup("Daily")
+
+        viewModel.setLabel(setOf(1), "sPORT")
+        assertFilters(viewModel, group = "Daily")
+        assertEquals(listOf(1L, 2L), viewModel.shownIds())
+
+        viewModel.setLabel(setOf(1), "Home")
+        assertFilters(viewModel)
+        assertEquals(DayOfWeek.MONDAY, viewModel.uiState.value.selectedDay)
+        assertEquals(listOf(1L, 2L, 5L), viewModel.shownIds())
+    }
+
+    @Test
+    fun addAlarm_keepsTheGroupFilterOnlyIfItsLabelIsInTheGroup() = runTest {
+        listOf("SPORT" to "Daily", "Home" to null, "New" to null, null to null)
+            .forEach { (label, expected) ->
+                repository.setGroupedAlarms()
+                val viewModel = collectedViewModel()
+                viewModel.toggleGroup("Daily")
+
+                viewModel.addAlarm(NewAlarm(LocalTime.of(6, 0), label = label))
+
+                assertEquals("$label", expected, viewModel.uiState.value.selectedGroup)
+                assertEquals("$label", 6L, viewModel.shownIds().first())
+            }
+    }
+
+    @Test
+    fun undoDelete_bringsTheGroupBack_andClearsOnlyTheFilterOfAnotherGroup() = runTest {
+        repository.setGroupedAlarms()
+        repository.labelGroups.value = mapOf("Work" to "Daily", "Sport" to "Fun")
+        val viewModel = collectedViewModel()
+
+        viewModel.deleteAlarm(2)
+        assertEquals(mapOf("Work" to "Daily"), viewModel.uiState.value.labelGroups)
+        viewModel.toggleGroup("Daily")
+        viewModel.undoDelete()
+
+        assertFilters(viewModel)
+        assertEquals("Fun", viewModel.uiState.value.labelGroups["Sport"])
+        assertTrue(2L in viewModel.shownIds())
+
+        viewModel.toggleGroup("Daily")
+        viewModel.deleteAlarm(1)
+        viewModel.undoDelete()
+        assertFilters(viewModel, group = "Daily")
+        assertEquals(listOf(1L, 3L), viewModel.shownIds())
+    }
+
+    @Test
+    fun turningOffAGroup_dropsTheRing_alsoIfTheLabelItselfIsTurnedOn() = runTest {
+        listOf(
+            LabelChanges(isGroupEnabled = false),
+            LabelChanges(isEnabled = true, isGroupEnabled = false),
+        ).forEach { changes ->
+            repository.setGroupedAlarmsWithDueTimes()
+            val viewModel = collectedViewModel()
+            viewModel.setAlarmEnabled(id = 4, enabled = true)
+            assertRing(viewModel, dueAt = 400)
+
+            viewModel.updateLabel("Work", "Work", changes)
+
+            assertNoRing(viewModel)
+        }
+    }
+
+    @Test
+    fun turningOnAGroup_announcesTheNearestRingOfAllItsLabels() = runTest {
+        repository.setGroupedAlarmsWithDueTimes()
+        repository.alarms.update { alarms -> alarms?.map { it.copy(isEnabled = false) } }
+        // The alarm that is not in the group would ring before.
+        repository.dueTimes = mapOf(1L to 300L, 2L to 200L, 3L to 400L, 5L to 100L)
+        val viewModel = collectedViewModel()
+
+        viewModel.updateLabel("Work", "Work", LabelChanges(isGroupEnabled = true))
+
+        assertRing(viewModel, dueAt = 200, isNextOfSeveral = true)
+        val enabled = viewModel.uiState.value.alarms.filter { it.isEnabled }.map { it.id }
+        assertEquals(listOf(1L, 2L, 3L), enabled)
+    }
+
+    @Test
+    fun onlyChangingTheGroup_announcesNothing_andKeepsTheRingBefore() = runTest {
+        repository.setGroupedAlarmsWithDueTimes()
+        val viewModel = collectedViewModel()
+        viewModel.setAlarmEnabled(id = 4, enabled = true)
+
+        viewModel.updateLabel("Home", "Home", LabelChanges(group = LabelGroup("Daily")))
+
+        assertRing(viewModel, dueAt = 400)
+    }
+
+    @Test
+    fun turnsAlarmsOff_isTrueForTheLabelOrItsGroup() {
+        assertTrue(LabelChanges(isEnabled = false).turnsAlarmsOff)
+        assertTrue(LabelChanges(isEnabled = true, isGroupEnabled = false).turnsAlarmsOff)
+        assertFalse(LabelChanges(isEnabled = true, isGroupEnabled = true).turnsAlarmsOff)
+        assertFalse(LabelChanges(group = LabelGroup(null)).turnsAlarmsOff)
+    }
+
     /** A ViewModel whose state is being collected, as it is while the screen is visible. */
     private fun TestScope.collectedViewModel(
         repository: AlarmRepository = this@AlarmsViewModelTest.repository,
@@ -1165,6 +1384,16 @@ class AlarmsViewModelTest {
     }
 
     private fun AlarmsViewModel.shownIds() = uiState.value.alarms.map { it.id }
+
+    /** Checks both filters of the labels. At most one is ever set. */
+    private fun assertFilters(
+        viewModel: AlarmsViewModel,
+        label: String? = null,
+        group: String? = null,
+    ) {
+        val state = viewModel.uiState.value
+        assertEquals(label to group, state.selectedLabel to state.selectedGroup)
+    }
 
     private fun assertRing(
         viewModel: AlarmsViewModel,
@@ -1183,6 +1412,23 @@ class AlarmsViewModelTest {
         setFilterableAlarms()
         alarms.update { alarms -> alarms?.map { it.copy(isEnabled = it.id != 4L) } }
         dueTimes = (1L..4L).associateWith { it * 100 }
+    }
+
+    /** The alarms of [setFilterableAlarms], with labels in [DAILY_GROUP], and one of "Home". */
+    private fun FakeAlarmRepository.setGroupedAlarms() {
+        setFilterableAlarms()
+        labels.value += "Home"
+        labelGroups.value = DAILY_GROUP
+        alarms.update {
+            it.orEmpty() + alarm(5, hour = 11, days = setOf(DayOfWeek.MONDAY), label = "Home")
+        }
+    }
+
+    /** The alarms of [setGroupedAlarms], but the one without a label is off. */
+    private fun FakeAlarmRepository.setGroupedAlarmsWithDueTimes() {
+        setGroupedAlarms()
+        alarms.update { alarms -> alarms?.map { it.copy(isEnabled = it.id != 4L) } }
+        dueTimes = (1L..5L).associateWith { it * 100 }
     }
 
     private fun FakeAlarmRepository.setFilterableAlarms() {
@@ -1205,6 +1451,7 @@ class AlarmsViewModelTest {
 
     private companion object {
         val RED = LabelPaletteColor.RED.argb
+        val DAILY_GROUP = mapOf("Work" to "Daily", "Sport" to "Daily")
     }
 }
 
@@ -1279,6 +1526,9 @@ private class FakeAlarmRepository : AlarmRepository {
     /** The color of each label by its name, without those that have none. */
     val labelColors = MutableStateFlow(emptyMap<String, Int>())
 
+    /** The group of each label by the label's name, without those that have none. */
+    val labelGroups = MutableStateFlow(emptyMap<String, String>())
+
     /**
      * The label of each deleted alarm and its place in the list, by the alarm's id, which is its
      * `labelId` here. Without the labels that [deleteLabel] deleted.
@@ -1299,9 +1549,10 @@ private class FakeAlarmRepository : AlarmRepository {
 
     override fun getAlarmsStream(): Flow<List<Alarm>> = alarms.filterNotNull()
 
-    override fun getLabelsStream(): Flow<List<String>> = labels
-
-    override fun getLabelColorsStream(): Flow<Map<String, Int>> = labelColors
+    override fun getLabelsStream(): Flow<List<Label>> =
+        combine(labels, labelColors, labelGroups) { labels, colors, groups ->
+            labels.map { Label(it, colors[it], groups[it]) }
+        }
 
     override suspend fun getNextRingAt(id: Long): Long? =
         alarms.value.orEmpty().find { it.id == id && it.isEnabled }?.let { dueTimes[it.id] }
@@ -1346,6 +1597,7 @@ private class FakeAlarmRepository : AlarmRepository {
         val used = alarms.value.orEmpty().map { it.label }
         labels.update { labels -> labels.filter { it in used } }
         labelColors.update { colors -> colors.filterKeys { it in used } }
+        labelGroups.update { groups -> groups.filterKeys { it in used } }
     }
 
     override suspend fun deleteAlarm(id: Long): DeletedAlarm? {
@@ -1353,9 +1605,16 @@ private class FakeAlarmRepository : AlarmRepository {
         alarms.update { it.orEmpty() - alarm }
         lastDeletedId = maxOf(lastDeletedId, id)
         val labelColor = labelColors.value[alarm.label]
+        val labelGroup = labelGroups.value[alarm.label]
         alarm.label?.let { deletedLabels[id] = IndexedValue(labels.value.indexOf(it), it) }
         deleteUnusedLabels()
-        return DeletedAlarm(alarm, alarm.label?.let { id }, labelColor, skippedDate = null)
+        return DeletedAlarm(
+            alarm = alarm,
+            labelId = alarm.label?.let { id },
+            labelColor = labelColor,
+            labelGroup = labelGroup,
+            skippedDate = null,
+        )
     }
 
     override suspend fun deleteAlarms(ids: Set<Long>) {
@@ -1380,24 +1639,35 @@ private class FakeAlarmRepository : AlarmRepository {
     override suspend fun restoreAlarm(deleted: DeletedAlarm): Alarm? {
         restoreCount++
         if (alarms.value.orEmpty().any { it.id == deleted.alarm.id }) return null
-        val label = deletedLabels[deleted.labelId]?.let { restoreLabel(it, deleted.labelColor) }
+        val label = deletedLabels[deleted.labelId]?.let { restoreLabel(it, deleted) }
         val restored = deleted.alarm.copy(label = label)
         alarms.update { it.orEmpty() + restored }
         return restored
     }
 
-    /** The label that has the same name now, or else [label] again in its old place with [color]. */
-    private fun restoreLabel(label: IndexedValue<String>, color: Int?): String {
+    /** The label with the same name now, or else [label] again as it was before [deleted]. */
+    private fun restoreLabel(label: IndexedValue<String>, deleted: DeletedAlarm): String {
         labels.value.findLabel(label.value)?.let { return it }
         labels.update {
             it.toMutableList().apply { add(label.index.coerceIn(0, size), label.value) }
         }
-        setLabelColor(label.value, color)
+        setLabelColor(label.value, deleted.labelColor)
+        setLabelGroup(label.value, findGroup(deleted.labelGroup))
         return label.value
     }
 
     private fun setLabelColor(label: String, color: Int?) {
         labelColors.update { if (color == null) it - label else it + (label to color) }
+    }
+
+    private fun setLabelGroup(label: String, group: String?) {
+        labelGroups.update { if (group == null) it - label else it + (label to group) }
+    }
+
+    /** The group [name] as its labels have it, or tidied up if it is new. Null if it is blank. */
+    private fun findGroup(name: String?): String? {
+        val cleaned = name?.let(::cleanLabel) ?: return null
+        return labelGroups.value.values.toList().findLabel(cleaned) ?: cleaned
     }
 
     override suspend fun updateLabel(
@@ -1410,10 +1680,22 @@ private class FakeAlarmRepository : AlarmRepository {
         if ((labels.value - current).findLabel(renamed) != null) return null
         val before = alarms.value.orEmpty()
         val color = if (changes.color == null) labelColors.value[current] else changes.color.argb
+        val group =
+            if (changes.group == null) labelGroups.value[current] else findGroup(changes.group.name)
         labels.update { labels -> labels.map { if (it == current) renamed else it } }
         setLabelColor(current, null)
         setLabelColor(renamed, color)
-        replaceInAlarms(current, renamed, changes)
+        setLabelGroup(current, null)
+        setLabelGroup(renamed, group)
+        val isGroupEnabled = changes.isGroupEnabled.takeIf { group != null }
+        val ownChanges = changes.copy(isEnabled = changes.isEnabled ?: isGroupEnabled)
+        replaceInAlarms(current, renamed, ownChanges)
+        if (isGroupEnabled != null) {
+            val others = labelGroups.value.filterValues { it == group }.keys - renamed
+            alarms.update { alarms ->
+                alarms?.map { if (it.label in others) it.copy(isEnabled = isGroupEnabled) else it }
+            }
+        }
         return alarms.value.orEmpty().newlyScheduledSince(before).mapNotNull { dueTimes[it.id] }
     }
 
@@ -1421,6 +1703,7 @@ private class FakeAlarmRepository : AlarmRepository {
         val current = labels.value.findLabel(name) ?: return
         labels.update { it - current }
         setLabelColor(current, null)
+        setLabelGroup(current, null)
         replaceInAlarms(current, null)
     }
 

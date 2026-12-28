@@ -4,6 +4,7 @@ import androidx.compose.runtime.saveable.SaverScope
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.LabelColor
+import com.ynk.software.fonkywatch.data.LabelGroup
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.Vibration
 import java.time.DayOfWeek
@@ -74,6 +75,27 @@ class NewAlarmSaverTest {
         val blue = LabelColor(LabelPaletteColor.BLUE.argb)
         listOf(null, LabelColor(null), blue).forEach { assertRestored(LabelChanges(color = it)) }
         assertRestored(LabelChanges(isEnabled = true, days = emptySet(), color = blue))
+    }
+
+    @Test
+    fun labelGroup_isRestored_andNoChoiceOfGroupIsNotNoGroup() {
+        // A group can also be called like the values that the saver uses.
+        listOf(null, LabelGroup(null), LabelGroup(""), LabelGroup("Home"), LabelGroup("group"))
+            .forEach { group ->
+                listOf(null, true, false).forEach { isGroupEnabled ->
+                    assertRestored(LabelChanges(group = group, isGroupEnabled = isGroupEnabled))
+                }
+            }
+        assertRestored(
+            LabelChanges(
+                isEnabled = true,
+                days = setOf(DayOfWeek.MONDAY),
+                sound = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells"),
+                color = LabelColor(LabelPaletteColor.BLUE.argb),
+                group = LabelGroup("Home"),
+                isGroupEnabled = false,
+            ),
+        )
     }
 
     @Test

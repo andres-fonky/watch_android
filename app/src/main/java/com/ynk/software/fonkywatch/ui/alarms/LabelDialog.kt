@@ -28,25 +28,31 @@ import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
 
 /**
- * The window to edit or delete [label], to give it a color and to change all its alarms at once.
+ * The window to edit or delete [label], to give it a color and a group, and to change all its alarms
+ * or all those of the group at once.
  * What the user types and chooses survives rotation.
  *
  * @param otherLabels the names that are taken.
  * @param alarmCount how many alarms use the label, for the confirmation before deleting it.
  * @param alarms what those alarms share, or null if there are none.
  * @param color the stored color of the label, in ARGB, or null for none.
+ * @param group the stored group of the label, or null for none.
+ * @param groups all the groups, in the order to show them, with the alarms that their labels other
+ * than this one have.
  * @param phoneSounds the sounds to offer after the phone's alarm sound and silence.
  * @param onAccept receives the name, already cleaned, and only the changes that the user made.
  * @param onCancel is called by the button and by Back. A tap outside does nothing.
  * @param onDelete is called after the confirmation.
  */
 @Composable
-fun EditLabelDialog(
+internal fun EditLabelDialog(
     label: String,
     otherLabels: List<String>,
     alarmCount: Int,
     alarms: LabelAlarms?,
     color: Int?,
+    group: String?,
+    groups: Map<String, GroupAlarms>,
     phoneSounds: List<AlarmSound.Custom>,
     samplePlayer: SoundSamplePlayer,
     onAccept: (name: String, changes: LabelChanges) -> Unit,
@@ -58,6 +64,8 @@ fun EditLabelDialog(
     var changes by rememberSaveable(stateSaver = LabelChangesSaver) {
         mutableStateOf(LabelChanges())
     }
+    var groupText by rememberSaveable { mutableStateOf(group.orEmpty()) }
+    var isGroupExpanded by rememberSaveable { mutableStateOf(group != null) }
     var isChoosingColor by rememberSaveable { mutableStateOf(false) }
     var isChoosingSound by rememberSaveable { mutableStateOf(false) }
     var isConfirmingDelete by rememberSaveable { mutableStateOf(false) }
@@ -67,14 +75,25 @@ fun EditLabelDialog(
         EditLabelContent(
             text = text,
             otherLabels = otherLabels,
+            alarmCount = alarmCount,
             alarms = alarms,
             color = shownColor,
+            groupText = groupText,
+            groups = groups,
+            isGroupExpanded = isGroupExpanded,
             changes = changes,
             onTextChange = { text = it },
+            onGroupTextChange = { newText ->
+                changes = changes.withGroupText(oldText = groupText, newText = newText)
+                groupText = newText
+            },
+            onGroupExpandedChange = { isGroupExpanded = it },
             onEdit = { edit -> changes = changes.edit() },
             onColorClick = { isChoosingColor = true },
             onSoundClick = { isChoosingSound = true },
-            onAccept = { name -> onAccept(name, changes) },
+            onAccept = { name ->
+                onAccept(name, changes.copy(group = groupChange(stored = group, text = groupText)))
+            },
             onCancel = onCancel,
             onDelete = { isConfirmingDelete = true },
             modifier = modifier,
@@ -114,10 +133,16 @@ fun EditLabelDialog(
 private fun EditLabelContent(
     text: String,
     otherLabels: List<String>,
+    alarmCount: Int,
     alarms: LabelAlarms?,
     color: Int?,
+    groupText: String,
+    groups: Map<String, GroupAlarms>,
+    isGroupExpanded: Boolean,
     changes: LabelChanges,
     onTextChange: (String) -> Unit,
+    onGroupTextChange: (String) -> Unit,
+    onGroupExpandedChange: (Boolean) -> Unit,
     onEdit: (LabelChanges.() -> LabelChanges) -> Unit,
     onColorClick: () -> Unit,
     onSoundClick: () -> Unit,
@@ -155,6 +180,17 @@ private fun EditLabelContent(
             changes = changes,
             onEdit = onEdit,
             onSoundClick = onSoundClick,
+        )
+        LabelGroupSection(
+            text = groupText,
+            groups = groups,
+            alarmCount = alarmCount,
+            alarms = alarms,
+            changes = changes,
+            isExpanded = isGroupExpanded,
+            onExpandedChange = onGroupExpandedChange,
+            onTextChange = onGroupTextChange,
+            onEdit = onEdit,
         )
         DeleteButton(onClick = onDelete)
     }
@@ -194,21 +230,35 @@ private fun DeleteLabelDialog(
     )
 }
 
+private val previewGroups = mapOf(
+    "Casa" to GroupAlarms(count = 2, isEnabled = true),
+    "Deporte" to GroupAlarms(count = 4, isEnabled = null),
+)
+
 @Composable
 private fun EditLabelPreview(
     alarms: LabelAlarms?,
     changes: LabelChanges = LabelChanges(),
     text: String = "Deporte",
     color: Int? = null,
+    group: String = "",
+    groups: Map<String, GroupAlarms> = previewGroups,
+    isGroupExpanded: Boolean = false,
 ) {
     FonkyWatchTheme {
         EditLabelContent(
             text = text,
             otherLabels = listOf("Semana"),
+            alarmCount = if (alarms == null) 0 else 1,
             alarms = alarms,
             color = color,
+            groupText = group,
+            groups = groups,
+            isGroupExpanded = isGroupExpanded,
             changes = changes,
             onTextChange = {},
+            onGroupTextChange = {},
+            onGroupExpandedChange = {},
             onEdit = {},
             onColorClick = {},
             onSoundClick = {},
@@ -278,6 +328,68 @@ private fun EditLabelOncePreview() {
 @Composable
 private fun EditLabelWithoutAlarmsPreview() {
     EditLabelPreview(alarms = null)
+}
+
+private val previewAlarms = LabelAlarms(
+    isEnabled = true,
+    days = DayOfWeek.entries.toSet(),
+    sound = AlarmSound.PhoneDefault,
+)
+
+@Preview(name = "Edit, hidden group", locale = "es")
+@Preview(name = "Edit, hidden group, dark", locale = "es", uiMode = UI_MODE_NIGHT_YES)
+@Preview(name = "Edit, hidden group, large text", locale = "es", widthDp = 304, fontScale = 2f)
+@Composable
+private fun EditLabelHiddenGroupPreview() {
+    EditLabelPreview(alarms = previewAlarms, text = "Medicinas", group = "Casa")
+}
+
+@Preview(name = "Edit, group", locale = "es", heightDp = 800)
+@Preview(name = "Edit, group, English", locale = "en", heightDp = 800)
+@Preview(
+    name = "Edit, group, dark",
+    locale = "es",
+    heightDp = 800,
+    uiMode = UI_MODE_NIGHT_YES,
+)
+@Preview(
+    name = "Edit, group, large text",
+    locale = "es",
+    widthDp = 304,
+    heightDp = 1400,
+    fontScale = 2f,
+)
+@Composable
+private fun EditLabelGroupPreview() {
+    EditLabelPreview(
+        alarms = previewAlarms,
+        text = "Medicinas",
+        group = "Casa",
+        isGroupExpanded = true,
+    )
+}
+
+@Preview(name = "Edit, mixed group", locale = "es", heightDp = 800)
+@Composable
+private fun EditLabelMixedGroupPreview() {
+    EditLabelPreview(
+        alarms = previewAlarms,
+        text = "Correr",
+        group = "Deporte",
+        isGroupExpanded = true,
+    )
+}
+
+@Preview(name = "Edit, no group", locale = "es", heightDp = 800)
+@Preview(
+    name = "Edit, no group, dark",
+    locale = "es",
+    heightDp = 800,
+    uiMode = UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun EditLabelWithoutGroupPreview() {
+    EditLabelPreview(alarms = previewAlarms, text = "Trabajo", isGroupExpanded = true)
 }
 
 @Composable

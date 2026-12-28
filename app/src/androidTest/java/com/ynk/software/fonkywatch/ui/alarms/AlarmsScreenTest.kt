@@ -26,6 +26,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -61,6 +62,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.espresso.Espresso
@@ -75,6 +77,7 @@ import com.ynk.software.fonkywatch.data.AlarmSoundRepository
 import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.InMemoryAlarmRepository
 import com.ynk.software.fonkywatch.data.LabelChanges
+import com.ynk.software.fonkywatch.data.LabelGroup
 import com.ynk.software.fonkywatch.data.TimeFormat
 import com.ynk.software.fonkywatch.data.Vibration
 import com.ynk.software.fonkywatch.ui.assertFillColor
@@ -135,6 +138,10 @@ class AlarmsScreenTest {
         sound = AlarmSound.Custom(uri = "content://sounds/1", name = "Bells"),
         vibration = Vibration.HEARTBEAT,
     )
+
+    /** The labels of [sportAlarm], [workAlarm] and [trashAlarm] with the first two in "Daily". */
+    private val dailyGroup = mapOf("Work" to "Daily", "Sport" to "Daily")
+    private val trashAlarm = sportAlarm.copy(id = 4, time = LocalTime.of(21, 0), label = "Trash")
 
     /** The icons at the top while selecting. */
     private val selectionActions = listOf(
@@ -254,7 +261,7 @@ class AlarmsScreenTest {
 
     @Test
     fun labelsThatDoNotFit_areHiddenUntilExpanded() {
-        val labels = List(12) { "Label ${it + 1}" }
+        val labels = twelveLabels()
         setScreen(stateWith(emptyList(), labels), modifier = Modifier.width(360.dp))
         chip(labels.first()).assertIsDisplayed()
         chip(labels.last()).assertIsNotDisplayed()
@@ -271,7 +278,7 @@ class AlarmsScreenTest {
 
     @Test
     fun selectedLabel_isShownEvenWhenCollapsed() {
-        val labels = List(12) { "Label ${it + 1}" }
+        val labels = twelveLabels()
         setScreen(
             stateWith(emptyList(), labels).copy(selectedLabel = labels.last()),
             modifier = Modifier.width(360.dp),
@@ -286,6 +293,245 @@ class AlarmsScreenTest {
 
         composeRule.onNodeWithContentDescription(text(R.string.alarms_show_all_labels))
             .assertIsNotDisplayed()
+    }
+
+    @Test
+    fun eachGroup_hasItsRowWithItsLabels_andTheOthersAreBelow() {
+        setScreen(groupedState())
+
+        val sport = group("Sport").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val home = group("Home").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(home.bottom <= sport.top)
+        assertRow(chip("Pills"), chip("Trash"), below = null, name = home)
+        assertRow(chip("Gym"), chip("Run"), below = home, name = sport)
+        assertRow(chip("Weekend"), chip("Work"), below = sport, name = null)
+    }
+
+    @Test
+    fun withoutGroups_thereIsOneRowOfLabels_atTheEdgeOfTheDays() {
+        setScreen(groupedState().copy(labelGroups = emptyMap()))
+
+        listOf("Home", "Sport").forEach { group(it).assertDoesNotExist() }
+        val first = chip("Gym").getUnclippedBoundsInRoot()
+        assertEquals(first.top, chip("Pills").getUnclippedBoundsInRoot().top)
+        assertEquals(16f, first.left.value, 1f)
+    }
+
+    @Test
+    fun allTheLabelsInGroups_leaveNoOtherRow_norTheEmptyMessage() {
+        setScreen(stateWith(emptyList(), listOf("Gym")).copy(labelGroups = mapOf("Gym" to "Sport")))
+
+        group("Sport").assertIsDisplayed()
+        chip("Gym").assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.alarms_no_labels)).assertDoesNotExist()
+    }
+
+    @Test
+    fun labels_areInAlphabeticalOrder_insideAndOutsideTheGroups() {
+        setScreen(
+            stateWith(emptyList(), listOf("dog", "Ce", "Bé", "ab")).copy(
+                labelGroups = mapOf("dog" to "Zoo", "Bé" to "Zoo"),
+            ),
+        )
+
+        assertTrue(chip("Bé").left() < chip("dog").left())
+        assertTrue(chip("ab").left() < chip("Ce").left())
+    }
+
+    @Test
+    fun nameOfAGroup_saysItsLabelsEvenIfHidden_andIsACheckbox() {
+        val labels = twelveLabels()
+        setScreen(
+            stateWith(emptyList(), labels + listOf("A", "B", "C")).copy(
+                labelGroups = labels.associateWith { "Many" } + ("A" to "One") +
+                    listOf("B", "C").associateWith { "Two" },
+                selectedGroup = "Two",
+            ),
+            modifier = Modifier.width(360.dp),
+        )
+
+        fun description(group: String, labels: String) =
+            context.getString(R.string.alarms_group_description, group, labels)
+        fun and(first: String, last: String) =
+            context.getString(R.string.days_list_description, first, last)
+        chip(labels.last()).assertIsNotDisplayed()
+        val many = and(labels.dropLast(1).joinToString(", "), labels.last())
+        group("Many").assertContentDescriptionEquals(description("Many", many))
+            .assertIsNotSelected()
+        group("One").assertContentDescriptionEquals(description("One", "A"))
+        group("Two").assertContentDescriptionEquals(description("Two", and("B", "C")))
+            .assertIsSelected()
+            .assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+    }
+
+    @Test
+    fun arrowOfEachRow_expandsOnlyThatRow() {
+        val (home, others) = twelveLabels() to List(12) { "Other ${it + 11}" }
+        setScreen(
+            stateWith(emptyList(), home + others)
+                .copy(labelGroups = home.associateWith { "Home" }),
+            modifier = Modifier.width(360.dp),
+        )
+        val arrows = composeRule
+            .onAllNodes(hasContentDescription(text(R.string.alarms_show_all_labels)))
+        arrows.assertCountEquals(2)
+
+        arrows[0].assertIsDisplayed().performClick()
+        home.forEach { chip(it).assertIsDisplayed() }
+        chip(others.last()).assertIsNotDisplayed()
+
+        icon(R.string.alarms_show_fewer_labels).performClick()
+        chip(home.last()).assertIsNotDisplayed()
+
+        arrows[1].assertIsDisplayed().performClick()
+        chip(home.last()).assertIsNotDisplayed()
+        others.forEach { chip(it).assertIsDisplayed() }
+    }
+
+    @Test
+    fun selectedLabelOfAGroup_isShownEvenWhenCollapsed() {
+        val labels = twelveLabels()
+        setScreen(
+            stateWith(emptyList(), labels).copy(
+                labelGroups = labels.associateWith { "Home" },
+                selectedLabel = labels.last(),
+            ),
+            modifier = Modifier.width(360.dp),
+        )
+
+        chip(labels.last()).assertIsDisplayed().assertIsSelected()
+        chip(labels[labels.size - 2]).assertIsNotDisplayed()
+        group("Home").assertIsDisplayed().assertIsNotSelected()
+    }
+
+    @Test
+    fun groupFilter_worksWithTheDay_replacesTheLabel_andASecondTapClearsIt() {
+        setGroupedScreen()
+
+        group("Daily").performClick().assertIsSelected()
+        assertShownAlarms(workAlarm, sportAlarm)
+        // The background says it for them.
+        listOf("Work", "Sport").forEach { chip(it).assertIsNotSelected() }
+
+        day(R.string.day_tuesday).performClick()
+        assertShownAlarms(workAlarm)
+        day(R.string.day_tuesday).performClick()
+
+        chip("Sport").performClick().assertIsSelected()
+        group("Daily").assertIsNotSelected()
+        assertShownAlarms(sportAlarm)
+
+        group("Daily").performClick().assertIsSelected()
+        chip("Sport").assertIsNotSelected()
+        group("Daily").performClick().assertIsNotSelected()
+        assertShownAlarms(workAlarm, sportAlarm, trashAlarm)
+    }
+
+    @Test
+    fun longPressOnALabelOfAGroup_opensItsWindowWithItsGroup_withoutFiltering() {
+        setGroupedScreen()
+
+        chip("Sport").performTouchInput { longClick() }
+
+        editLabelTitle().assertIsDisplayed()
+        composeRule.onAllNodes(hasSetTextAction())[0].assert(hasText("Sport"))
+        composeRule.onAllNodes(hasSetTextAction())[1].assert(hasText("Daily"))
+        windowChip("Daily").assertIsSelected()
+        button(R.string.action_cancel).performClick()
+        chip("Sport").assertIsNotSelected()
+        group("Daily").assertIsNotSelected()
+        assertShownAlarms(workAlarm, sportAlarm, trashAlarm)
+    }
+
+    @Test
+    fun labelPutInAGroup_movesToItsRow_andTheLastOneOutRemovesIt() {
+        val viewModel = setGroupedScreen()
+        chip("Trash").performTouchInput { longClick() }
+        button(R.string.label_group).performScrollTo().performClick()
+        windowChip("Daily").performScrollTo().performClick()
+        button(R.string.action_accept).performClick()
+
+        assertNoWindow()
+        assertEquals(group("Daily").centerY(), chip("Trash").centerY(), 1f)
+
+        composeRule.runOnIdle {
+            listOf("Work", "Sport", "Trash").forEach {
+                viewModel.updateLabel(it, it, LabelChanges(group = LabelGroup(null)))
+            }
+        }
+        group("Daily").assertDoesNotExist()
+        listOf("Work", "Sport", "Trash").forEach { chip(it).assertIsDisplayed() }
+    }
+
+    @Test
+    fun switchOfAGroup_turnsOffTheAlarmsOfItsOtherLabels_andRemovesTheToast() {
+        val work = workAlarm.copy(isEnabled = true)
+        val sport = sportAlarm.copy(isEnabled = true)
+        val trash = trashAlarm.copy(isEnabled = true)
+        val viewModel = setGroupedScreen(listOf(work, sport, trash))
+
+        chip("Sport").performTouchInput { longClick() }
+        composeRule.onNode(
+            isToggleable() and hasContentDescription(text(R.string.label_group_alarms_title)),
+        ).performScrollTo().assertIsOn().performClick()
+        button(R.string.action_accept).performClick()
+
+        assertNoWindow()
+        assertAlarms(
+            viewModel,
+            work.copy(isEnabled = false),
+            sport.copy(isEnabled = false),
+            trash,
+        )
+        assertToasts(TOAST_CANCELLED)
+    }
+
+    @Test
+    fun whileSelecting_aGroupStillFilters_butItsLabelsDoNotOpen() {
+        setGroupedScreen()
+        hold(workAlarm)
+        card(trashAlarm).performClick()
+        assertSelected(workAlarm, trashAlarm)
+
+        chip("Sport").performTouchInput { longClick() }
+        assertNoWindow()
+        chip("Sport").assertIsNotSelected()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
+
+        group("Daily").performClick().assertIsSelected()
+        // The alarm that the group hides leaves the selection.
+        assertSelected(workAlarm)
+        card(sportAlarm).assertIsOff()
+        card(trashAlarm).assertDoesNotExist()
+    }
+
+    @Test
+    fun groupsOnASmallPhoneWithLargeText_canBeReadAndUsed() {
+        val labels = listOf("Medicines", "School", "Trash", "A label of 20 chars.")
+        val viewModel = AlarmsViewModel(
+            InMemoryAlarmRepository(
+                alarms = labels.mapIndexed { index, label ->
+                    workAlarm.copy(id = index + 1L, label = label)
+                },
+                labels = labels,
+                labelGroups = labels.associateWith { "A group of 20 chars." },
+            ),
+            NoSounds,
+        )
+        composeRule.setContent { SmallPhoneWithLargeText { Screen(viewModel) { LocalTime.NOON } } }
+        val name = group("A group of 20 chars.")
+        val density = name.fetchSemanticsNode().layoutInfo.density
+        assertEquals(2f, density.fontScale, 0.01f)
+
+        name.assertIsWhollyVisible()
+        // There is no room beside the name, so the labels are below it.
+        assertTrue(name.bottom() <= chip("A label of 20 chars.").assertIsWhollyVisible().top())
+        chip("Trash").assertIsNotDisplayed()
+
+        icon(R.string.alarms_show_all_labels).assertIsWhollyVisible().performClick()
+        labels.forEach { chip(it).assertIsWhollyVisible() }
+        name.performClick().assertIsSelected().assertIsWhollyVisible()
     }
 
     @Test
@@ -1130,7 +1376,7 @@ class AlarmsScreenTest {
 
     @Test
     fun labelWindow_showsAllTheLabelsWithoutExpandingThem() {
-        val labels = List(12) { "Label ${it + 1}" }
+        val labels = twelveLabels()
         val alarms = labels.mapIndexed { index, label ->
             workAlarm.copy(id = index + 1L, time = LocalTime.of(index, 0), label = label)
         }
@@ -1944,6 +2190,62 @@ class AlarmsScreenTest {
         assertToasts(ringsIn(minutes = 2))
     }
 
+    /** The labels are ordered as text, so all of them have two digits. */
+    private fun twelveLabels() = List(12) { "Label ${it + 11}" }
+
+    /** Two groups with two labels each, and two labels without a group. No alarms. */
+    private fun groupedState() = stateWith(
+        alarms = emptyList(),
+        labels = listOf("Work", "Trash", "Run", "Weekend", "Pills", "Gym"),
+    ).copy(
+        labelGroups = mapOf(
+            "Trash" to "Home",
+            "Pills" to "Home",
+            "Run" to "Sport",
+            "Gym" to "Sport",
+        ),
+    )
+
+    /** The whole screen with the groups of [dailyGroup]. "Trash" has none. */
+    private fun setGroupedScreen(
+        alarms: List<Alarm> = listOf(workAlarm, sportAlarm, trashAlarm),
+    ): AlarmsViewModel {
+        val repository = InMemoryAlarmRepository(
+            alarms = alarms,
+            labels = listOf("Work", "Sport", "Trash"),
+            labelGroups = dailyGroup,
+        )
+        val viewModel = AlarmsViewModel(repository, NoSounds)
+        composeRule.setContent { Screen(viewModel) { LocalTime.NOON } }
+        return viewModel
+    }
+
+    /** Checks that [first] and [second] are in that order in one row, beside [name] if any. */
+    private fun assertRow(
+        first: SemanticsNodeInteraction,
+        second: SemanticsNodeInteraction,
+        below: DpRect?,
+        name: DpRect?,
+    ) {
+        val firstBounds = first.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val secondBounds = second.assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertEquals(firstBounds.top, secondBounds.top)
+        assertTrue(firstBounds.right <= secondBounds.left)
+        if (below != null) assertTrue(below.bottom <= firstBounds.top)
+        if (name != null) {
+            assertTrue(name.right <= firstBounds.left)
+            assertEquals(first.centerY(), (name.top + name.bottom).value / 2, 1f)
+        }
+    }
+
+    private fun SemanticsNodeInteraction.left() = getUnclippedBoundsInRoot().left
+
+    private fun SemanticsNodeInteraction.top() = getUnclippedBoundsInRoot().top
+
+    private fun SemanticsNodeInteraction.bottom() = getUnclippedBoundsInRoot().bottom
+
+    private fun SemanticsNodeInteraction.centerY(): Float = (top() + bottom()).value / 2
+
     private fun switchLabelAlarms(label: String) {
         openLabel(label)
         labelAlarmsSwitch().performScrollTo().performClick()
@@ -2158,6 +2460,10 @@ class AlarmsScreenTest {
     // The label is also written on the alarms, which are not selectable.
     private fun chip(label: String): SemanticsNodeInteraction =
         composeRule.onNode(isSelectable() and hasText(label))
+
+    /** The name of a group. The window has it as a chip too, but never at the same time. */
+    private fun group(name: String): SemanticsNodeInteraction =
+        composeRule.onNode(isSelectable() and hasText(name))
 
     /** A label of the window, which is over the labels of the screen. */
     private fun windowChip(label: String): SemanticsNodeInteraction =

@@ -43,11 +43,13 @@
     <string name="days_today">Today</string>
     <string name="days_tomorrow">Tomorrow</string>
     <string name="days_once">Once</string>
-    <!-- What TalkBack reads: all the days but the last one, and the last one. -->
+    <!-- What TalkBack reads: all the days or labels but the last one, and the last one. -->
     <string name="days_list_description">%1$s and %2$s</string>
     <string name="alarms_no_labels">No labels</string>
     <string name="alarms_show_all_labels">Show all labels</string>
     <string name="alarms_show_fewer_labels">Show fewer labels</string>
+    <!-- What TalkBack reads for a group of labels: its name and its labels, such as "A, B and C". -->
+    <string name="alarms_group_description">Group %1$s: %2$s</string>
     <string name="more_options">More options</string>
     <string name="label_exists">This label already exists</string>
     <string name="labels_edit">Edit labels</string>
@@ -57,6 +59,16 @@
     <string name="label_alarms_mixed">Mixed</string>
     <!-- What TalkBack reads for the days of a label: "Mixed" or "Once". -->
     <string name="label_alarms_days_description">Days: %1$s</string>
+    <!-- The group of a label, in the window to edit the label. -->
+    <string name="label_group">Group</string>
+    <string name="label_group_name">Group name</string>
+    <string name="label_group_none">No group</string>
+    <string name="label_group_alarms_title">Alarms in this group</string>
+    <!-- What TalkBack reads for the row that shows and hides the group. -->
+    <string name="label_group_expanded">Expanded</string>
+    <string name="label_group_collapsed">Hidden</string>
+    <string name="label_groups_show_all">Show all groups</string>
+    <string name="label_groups_show_fewer">Show fewer groups</string>
     <string name="label_edit_title">Edit label</string>
     <string name="label_color">Color</string>
     <string name="label_color_none">No color</string>

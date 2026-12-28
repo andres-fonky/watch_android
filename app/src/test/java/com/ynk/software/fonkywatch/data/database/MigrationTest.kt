@@ -68,7 +68,7 @@ class MigrationTest {
                 listOf(AlarmWithLabel(gym, "Gym"), AlarmWithLabel(noon, null)),
                 database.alarmDao().getAlarmsStream().first(),
             )
-            assertEquals(listOf("Gym"), database.labelDao().getNamesStream().first())
+            assertEquals(listOf("Gym"), database.labelDao().getLabelsStream().first().map { it.name })
         } finally {
             database.close()
         }
@@ -125,7 +125,7 @@ class MigrationTest {
             )
             val gym = alarms.first().alarm
             assertEquals(1234L to 20000L, gym.nextRingAt to gym.skippedDate)
-            assertEquals(listOf("Gym", "Work"), database.labelDao().getNamesStream().first())
+            assertEquals(listOf("Gym", "Work"), database.labelDao().getLabelsStream().first().map { it.name })
         } finally {
             database.close()
         }
@@ -163,6 +163,70 @@ class MigrationTest {
                 listOf(
                     LabelEntity(id = 3, name = "Música", key = "música", color = null),
                     LabelEntity(id = 6, name = "Work", key = "work", color = null),
+                ),
+                listOf(3L, 6L).map { database.labelDao().findById(it) },
+            )
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun from5To6_keepsTheLabelsAndTheirAlarms_withoutAGroup() = runTest {
+        createDatabase(version = 5) {
+            execSQL(
+                """
+                INSERT INTO labels (id, name, name_key, color)
+                VALUES (3, 'Música', 'música', -1754827), (6, 'Work', 'work', NULL)
+                """,
+            )
+            execSQL(
+                """
+                INSERT INTO alarms (id, hour, minute, days, label_id, is_enabled, sound_type,
+                    sound_uri, sound_name, vibration, next_ring_at, skipped_date)
+                VALUES (2, 6, 45, 65, 3, 1, 'CUSTOM', 'content://sounds/1', 'Bells', 'HEARTBEAT',
+                        1234, 20000),
+                    (4, 8, 0, 0, 6, 0, 'SILENT', NULL, NULL, 'BASIC', NULL, NULL)
+                """,
+            )
+        }
+
+        val database = FonkyWatchDatabase.open(context)
+        try {
+            val music = AlarmEntity(
+                id = 2,
+                hour = 6,
+                minute = 45,
+                days = 65,
+                labelId = 3,
+                isEnabled = true,
+                soundType = StoredSoundType.CUSTOM,
+                soundUri = "content://sounds/1",
+                soundName = "Bells",
+                vibration = Vibration.HEARTBEAT,
+                nextRingAt = 1234,
+                skippedDate = 20000,
+            )
+            val work = AlarmEntity(
+                id = 4,
+                hour = 8,
+                minute = 0,
+                days = 0,
+                labelId = 6,
+                isEnabled = false,
+                soundType = StoredSoundType.SILENT,
+                soundUri = null,
+                soundName = null,
+                vibration = Vibration.BASIC,
+            )
+            assertEquals(
+                listOf(AlarmWithLabel(music, "Música"), AlarmWithLabel(work, "Work")),
+                database.alarmDao().getAlarmsStream().first(),
+            )
+            assertEquals(
+                listOf(
+                    LabelEntity(3, "Música", "música", color = -1754827, groupName = null),
+                    LabelEntity(6, "Work", "work", color = null, groupName = null),
                 ),
                 listOf(3L, 6L).map { database.labelDao().findById(it) },
             )

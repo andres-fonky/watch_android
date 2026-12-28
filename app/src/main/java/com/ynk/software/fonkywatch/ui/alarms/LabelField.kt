@@ -14,12 +14,16 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.ynk.software.fonkywatch.R
 import com.ynk.software.fonkywatch.data.limitTypedLabel
 
-/** The field to type a label. An [errorMessage] is shown below it and read by TalkBack. */
+/**
+ * The field to type a label, or a group, which follows the same rules. An [errorMessage] is shown
+ * below it and read by TalkBack.
+ */
 @Composable
 internal fun LabelField(
     text: String,
     onTextChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    placeholder: String = stringResource(R.string.alarm_label),
     errorMessage: String? = null,
 ) {
     OutlinedTextField(
@@ -28,7 +32,7 @@ internal fun LabelField(
         modifier = modifier
             .fillMaxWidth()
             .semantics { if (errorMessage != null) error(errorMessage) },
-        placeholder = { Text(stringResource(R.string.alarm_label)) },
+        placeholder = { Text(placeholder) },
         supportingText = errorMessage?.let { message -> { Text(message) } },
         isError = errorMessage != null,
         keyboardOptions = KeyboardOptions(

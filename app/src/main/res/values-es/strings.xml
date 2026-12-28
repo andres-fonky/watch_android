@@ -43,6 +43,7 @@
     <string name="alarms_no_labels">No existen etiquetas</string>
     <string name="alarms_show_all_labels">Mostrar todas las etiquetas</string>
     <string name="alarms_show_fewer_labels">Mostrar menos etiquetas</string>
+    <string name="alarms_group_description">Grupo %1$s: %2$s</string>
     <string name="more_options">Más opciones</string>
     <string name="label_exists">Esta etiqueta ya existe</string>
     <string name="labels_edit">Editar etiquetas</string>
@@ -50,6 +51,14 @@
     <string name="label_alarms_none">Ninguna alarma usa esta etiqueta</string>
     <string name="label_alarms_mixed">Varios</string>
     <string name="label_alarms_days_description">Días: %1$s</string>
+    <string name="label_group">Grupo</string>
+    <string name="label_group_name">Nombre del grupo</string>
+    <string name="label_group_none">Sin grupo</string>
+    <string name="label_group_alarms_title">Alarmas de este grupo</string>
+    <string name="label_group_expanded">Desplegado</string>
+    <string name="label_group_collapsed">Oculto</string>
+    <string name="label_groups_show_all">Mostrar todos los grupos</string>
+    <string name="label_groups_show_fewer">Mostrar menos grupos</string>
     <string name="label_edit_title">Editar etiqueta</string>
     <string name="label_color">Color</string>
     <string name="label_color_none">Sin color</string>

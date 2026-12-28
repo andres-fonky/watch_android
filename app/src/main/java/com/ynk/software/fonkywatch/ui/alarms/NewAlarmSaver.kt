@@ -5,6 +5,7 @@ import androidx.compose.runtime.saveable.listSaver
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.LabelColor
+import com.ynk.software.fonkywatch.data.LabelGroup
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.Vibration
 import java.time.DayOfWeek
@@ -16,6 +17,7 @@ private const val CUSTOM = "custom"
 private const val SAVED_SOUND_SIZE = 3
 private const val DAY_SEPARATOR = ","
 private const val NO_COLOR = "none"
+private const val HAS_GROUP = "group"
 
 /**
  * The window that is open, to create an alarm or to edit one.
@@ -47,17 +49,22 @@ internal val NewAlarmSaver: Saver<NewAlarm, Any> = listSaver<NewAlarm, String?>(
 
 /**
  * Keeps the changes to a label and its alarms. Null days are not the same as no days, and a null
- * color is not the same as [NO_COLOR].
+ * color is not the same as [NO_COLOR]. A group can have any name, so whether there is a choice of
+ * group is saved apart from the name, as [HAS_GROUP] or null.
  */
 internal val LabelChangesSaver: Saver<LabelChanges, Any> = listSaver<LabelChanges, String?>(
     save = { changes ->
         changes.sound.toSavable() +
             changes.isEnabled?.toString() +
             changes.days?.joinToString(DAY_SEPARATOR) { it.name } +
-            changes.color?.let { it.argb?.toString() ?: NO_COLOR }
+            changes.color?.let { it.argb?.toString() ?: NO_COLOR } +
+            changes.isGroupEnabled?.toString() +
+            changes.group?.let { HAS_GROUP } +
+            changes.group?.name
     },
     restore = { saved ->
-        val (isEnabled, days, color) = saved.drop(SAVED_SOUND_SIZE)
+        val (isEnabled, days, color, isGroupEnabled) = saved.drop(SAVED_SOUND_SIZE)
+        val (hasGroup, groupName) = saved.takeLast(2)
         LabelChanges(
             isEnabled = isEnabled?.toBooleanStrict(),
             days = days?.split(DAY_SEPARATOR)
@@ -66,6 +73,8 @@ internal val LabelChangesSaver: Saver<LabelChanges, Any> = listSaver<LabelChange
                 ?.toSet(),
             sound = soundFromSavable(saved.take(SAVED_SOUND_SIZE)),
             color = color?.let { LabelColor(if (it == NO_COLOR) null else it.toInt()) },
+            group = hasGroup?.let { LabelGroup(groupName) },
+            isGroupEnabled = isGroupEnabled?.toBooleanStrict(),
         )
     },
 )

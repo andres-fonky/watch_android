@@ -12,6 +12,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -607,6 +608,130 @@ class AlarmSchedulingTest {
 
         val labelId = database.labelDao().findByKey(labelKey("Gym"))?.id
         assertEquals(before.map { it.copy(labelId = labelId) }, ids.map { stored(it) })
+    }
+
+    @Test
+    fun turningAGroupOffAndOn_cancelsAndSchedulesTheAlarmsOfAllItsLabels() = runTest {
+        val gym = repository.addAlarm(once.copy(label = "Gym")).id
+        val work = repository.addAlarm(weekly.copy(label = "Work")).id
+        val pool = repository.addAlarm(once.copy(label = "Pool")).id
+        listOf("Gym", "Work").forEach { putInGroup(it) }
+
+        updateGym(LabelChanges(isGroupEnabled = false))
+        listOf(gym, work).forEach { assertNotScheduled(it) }
+        assertScheduled(pool, today)
+
+        now = at("2026-07-15T07:00:01")
+        val changes = LabelChanges(isGroupEnabled = true)
+        val dueTimes = repository.updateLabel("Gym", "Gym", changes)
+        assertScheduled(gym, tomorrow)
+        assertScheduled(work, nextWeek)
+        assertScheduled(pool, today)
+        assertEquals(listOf(tomorrow, nextWeek), dueTimes?.sorted())
+        // Now they are all on already.
+        assertEquals(emptyList<Long>(), repository.updateLabel("Gym", "Gym", changes))
+    }
+
+    @Test
+    fun turningAGroupOn_keepsTheDueTimeAndTheSkippedDayOfTheAlarmsThatAreOn() = runTest {
+        val due = repository.addAlarm(once.copy(label = "Work")).id
+        val skipped = repository.addAlarm(weekly.copy(label = "Work")).id
+        val off = repository.addAlarm(once.copy(label = "Work")).id
+        repository.addAlarm(once.copy(label = "Gym"))
+        listOf("Gym", "Work").forEach { putInGroup(it) }
+        repository.skipRing(skipped, today)
+        repository.setEnabled(off, enabled = false)
+        val before = listOf(due, skipped).map { stored(it) }
+        scheduler.scheduled.clear()
+        // Due is due already, so that calculating its time again would move it.
+        now = at("2026-07-15T07:00:01")
+
+        val dueTimes = repository.updateLabel("Gym", "Gym", LabelChanges(isGroupEnabled = true))
+
+        assertEquals(listOf(tomorrow), dueTimes)
+        assertEquals(mapOf(off to tomorrow), scheduler.scheduled)
+        assertEquals(before, listOf(due, skipped).map { stored(it) })
+    }
+
+    @Test
+    fun turningAGroupOff_doesNotCancelAlarmsThatWereAlreadyOff() = runTest {
+        repository.addAlarm(once.copy(label = "Gym"))
+        val off = repository.addAlarm(once.copy(label = "Work")).id
+        listOf("Gym", "Work").forEach { putInGroup(it) }
+        repository.setEnabled(off, enabled = false)
+        // Only to notice a cancellation.
+        scheduler.schedule(off, tomorrow, noticeAt = null)
+
+        updateGym(LabelChanges(isGroupEnabled = false))
+
+        assertEquals(mapOf(off to tomorrow), scheduler.scheduled)
+    }
+
+    @Test
+    fun groupSwitchAndOwnSwitch_canBeOpposite() = runTest {
+        val gym = repository.addAlarm(once.copy(label = "Gym")).id
+        val work = repository.addAlarm(once.copy(label = "Work")).id
+        listOf("Gym", "Work").forEach { putInGroup(it) }
+
+        updateGym(LabelChanges(isEnabled = false, isGroupEnabled = true))
+        assertNotScheduled(gym)
+        assertScheduled(work, today)
+
+        updateGym(LabelChanges(isEnabled = true, isGroupEnabled = false))
+        assertScheduled(gym, today)
+        assertNotScheduled(work)
+    }
+
+    @Test
+    fun turningAGroupOn_readsTheClockOnce_andSchedulesEachAlarmOnceAfterStoringAll() = runTest {
+        val ids = listOf("Gym", "Work", "Work")
+            .map { repository.addAlarm(once.copy(label = it)).id }
+        listOf("Gym", "Work").forEach { putInGroup(it) }
+        updateGym(LabelChanges(isGroupEnabled = false))
+        val storedStates = mutableListOf<List<Boolean>>()
+        val scheduledIds = mutableListOf<Long>()
+        val recorder = object : AlarmScheduler by scheduler {
+            override fun schedule(id: Long, dueAt: Long, noticeAt: Long?) {
+                scheduledIds += id
+            }
+        }
+        var reads = 0
+        // The first reading of the settings comes with the first call to the scheduler.
+        val settings = flow {
+            storedStates += ids.map { stored(it).isEnabled }
+            emit(AppSettings())
+        }
+        val repository = RoomAlarmRepository(database, recorder, FakeRingStore(), settings) {
+            now.also { reads++ }
+        }
+
+        repository.updateLabel("Gym", "Gym", LabelChanges(isGroupEnabled = true))
+
+        assertEquals(ids, scheduledIds.sorted())
+        assertEquals(List(3) { true }, storedStates.first())
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun otherGroupChanges_scheduleAndCancelNothing() = runTest {
+        repository.addAlarm(once.copy(label = "Gym"))
+        repository.addAlarm(once.copy(label = "Work"))
+        putInGroup("Work")
+        val repository =
+            RoomAlarmRepository(database, UnusedAlarmScheduler, FakeRingStore(), settings) { now }
+
+        listOf(
+            LabelChanges(group = LabelGroup("Group")),
+            LabelChanges(group = LabelGroup(null), isGroupEnabled = false),
+            LabelChanges(isGroupEnabled = false),
+        ).forEach { changes ->
+            assertEquals(emptyList<Long>(), repository.updateLabel("Gym", "Gym", changes))
+        }
+    }
+
+    private suspend fun putInGroup(label: String) {
+        val changes = LabelChanges(group = LabelGroup("Group"))
+        assertNotNull(repository.updateLabel(label, label, changes))
     }
 
     private suspend fun stored(id: Long): AlarmEntity =

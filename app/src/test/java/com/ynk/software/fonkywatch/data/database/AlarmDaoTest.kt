@@ -80,7 +80,7 @@ class AlarmDaoTest {
 
         labelDao.deleteUnused()
 
-        assertEquals(listOf("Gym", "Work"), labelDao.getNamesStream().first())
+        assertEquals(listOf("Gym", "Work"), labelDao.getLabelsStream().first().map { it.name })
     }
 
     private suspend fun insertAlarm(labelId: Long? = null): AlarmEntity {
