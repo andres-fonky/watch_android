@@ -101,8 +101,9 @@ internal fun <T> OptionListDialog(
     )
 }
 
+/** One option of a list, with its radio button. */
 @Composable
-private fun OptionRow(
+internal fun OptionRow(
     name: String,
     isSelected: Boolean,
     onClick: () -> Unit,

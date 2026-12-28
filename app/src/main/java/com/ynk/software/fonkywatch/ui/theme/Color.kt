@@ -1,6 +1,7 @@
 package com.ynk.software.fonkywatch.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 
 // The number is the approximate tone: 0 is black and 100 is white.
 
@@ -41,3 +42,24 @@ internal val Grey12 = Color(0xFF1C2118)
 internal val Grey10 = Color(0xFF181D14)
 internal val Grey6 = Color(0xFF10140C) // Also window_background in values-night/colors.xml.
 internal val Grey4 = Color(0xFF0B0F08)
+
+// The colors that a label can have. They are stored, so they are the same in both styles.
+internal val LabelRed = Color(0xFFE53935)
+internal val LabelOrange = Color(0xFFFB8C00)
+internal val LabelYellow = Color(0xFFFDD835)
+internal val LabelLime = Color(0xFFAFD135)
+internal val LabelGreen = Color(0xFF388E3C)
+internal val LabelTeal = Color(0xFF26A69A)
+internal val LabelLightBlue = Color(0xFF81D4FA)
+internal val LabelBlue = Color(0xFF1E6FE0)
+internal val LabelPurple = Color(0xFF8E24AA)
+internal val LabelPink = Color(0xFFF48FB1)
+internal val LabelBrown = Color(0xFF6D4C41)
+internal val LabelGray = Color(0xFF9E9E9E)
+
+/** Black or white, whichever stands out more on this opaque color. It is always at least 4.5:1. */
+internal fun Color.contrastingColor(): Color =
+    if (luminance() > MAX_LUMINANCE_FOR_WHITE) Color.Black else Color.White
+
+/** Where black and white have the same contrast. */
+private const val MAX_LUMINANCE_FOR_WHITE = 0.179f

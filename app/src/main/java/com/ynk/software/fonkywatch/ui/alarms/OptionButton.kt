@@ -31,13 +31,33 @@ internal fun OptionButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    OptionButton(
+        leading = { Icon(painter = painterResource(icon), contentDescription = null) },
+        name = name,
+        value = value,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+    )
+}
+
+/** The same button with any [leading] content of the size of an icon. */
+@Composable
+internal fun OptionButton(
+    leading: @Composable () -> Unit,
+    name: String,
+    value: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
     OutlinedButton(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
         enabled = enabled,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Icon(painter = painterResource(icon), contentDescription = null)
+        leading()
         FlowRow(
             modifier = Modifier.weight(1f).padding(start = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,

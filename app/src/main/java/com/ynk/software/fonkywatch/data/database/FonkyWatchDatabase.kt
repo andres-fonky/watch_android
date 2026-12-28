@@ -13,11 +13,12 @@ import androidx.sqlite.execSQL
 /** The app's only database. After the first release, every new version needs a migration. */
 @Database(
     entities = [AlarmEntity::class, LabelEntity::class],
-    version = 4,
+    version = 5,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4, spec = DeleteUnusedLabels::class),
+        AutoMigration(from = 4, to = 5),
     ],
 )
 abstract class FonkyWatchDatabase : RoomDatabase() {

@@ -65,6 +65,13 @@ class RoomAlarmRepository(
     override fun getLabelsStream(): Flow<List<String>> =
         labelDao.getNamesStream().distinctUntilChanged()
 
+    override fun getLabelColorsStream(): Flow<Map<String, Int>> =
+        labelDao.getColoredLabelsStream()
+            .map { labels ->
+                buildMap { labels.forEach { label -> label.color?.let { put(label.name, it) } } }
+            }
+            .distinctUntilChanged()
+
     // Not calculated again, because only the stored one takes the skipped day into account.
     override suspend fun getNextRingAt(id: Long): Long? =
         alarmDao.getAlarm(id)?.alarm?.takeIf { it.isEnabled }?.nextRingAt
@@ -101,11 +108,13 @@ class RoomAlarmRepository(
 
     override suspend fun deleteAlarm(id: Long): DeletedAlarm? = write {
         val stored = alarmDao.getAlarm(id)
+        // Read first, because the label may be deleted with the alarm.
+        val labelColor = stored?.alarm?.labelId?.let { labelDao.findById(it) }?.color
         alarmDao.delete(id)
         labelDao.deleteUnused()
         scheduler.cancel(id)
         forgetRing(id)
-        stored?.let { DeletedAlarm(it.toAlarm(), it.alarm.labelId, it.skippedDate) }
+        stored?.let { DeletedAlarm(it.toAlarm(), it.alarm.labelId, labelColor, it.skippedDate) }
     }
 
     override suspend fun deleteAlarms(ids: Set<Long>) = write {
@@ -128,7 +137,7 @@ class RoomAlarmRepository(
     override suspend fun restoreAlarm(deleted: DeletedAlarm): Alarm? = write {
         val alarm = deleted.alarm
         if (alarmDao.getAlarm(alarm.id) != null) return@write null
-        val label = deleted.labelId?.let { findOrRestoreLabel(it, alarm.label) }
+        val label = deleted.labelId?.let { findOrRestoreLabel(it, alarm.label, deleted.labelColor) }
         // Calculated again, because the old due time may have passed in the meantime.
         val nextRingAt = if (alarm.isEnabled) {
             nextRingAt(alarm.time, alarm.days, skippedDate = deleted.skippedDate)
@@ -383,7 +392,9 @@ class RoomAlarmRepository(
         val label = labelDao.findByKey(labelKey(name)) ?: return@write null
         val sameName = labelDao.findByKey(labelKey(cleaned))
         if (sameName != null && sameName.id != label.id) return@write null
-        labelDao.update(LabelEntity(id = label.id, name = cleaned))
+        val color = if (changes.color == null) label.color else changes.color.argb
+        // Not a copy of the old one, which would keep the key of the old name.
+        labelDao.update(LabelEntity(id = label.id, name = cleaned, color = color))
         changeAlarms(label.id, changes)
     }
 
@@ -472,14 +483,14 @@ class RoomAlarmRepository(
 
     /**
      * The label [id] of a deleted alarm. If it is gone because no alarm used it, returns the one
-     * that has the same [name] now, or adds it again with its old [id], which keeps its place in
-     * the list. Null if the user deleted it.
+     * that has the same [name] now, or adds it again with its old [color] and [id], which keeps
+     * its place in the list. Null if the user deleted it.
      */
-    private suspend fun findOrRestoreLabel(id: Long, name: String?): LabelEntity? {
+    private suspend fun findOrRestoreLabel(id: Long, name: String?, color: Int?): LabelEntity? {
         labelDao.findById(id)?.let { return it }
         if (name == null || id in deletedLabelIds) return null
         return labelDao.findByKey(labelKey(name))
-            ?: LabelEntity(id = id, name = name).also { labelDao.insert(it) }
+            ?: LabelEntity(id = id, name = name, color = color).also { labelDao.insert(it) }
     }
 
     /**

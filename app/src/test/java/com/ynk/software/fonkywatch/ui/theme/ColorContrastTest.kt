@@ -3,6 +3,7 @@ package com.ynk.software.fonkywatch.ui.theme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import com.ynk.software.fonkywatch.ui.alarms.LabelPaletteColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,6 +50,22 @@ class ColorContrastTest {
 
     @Test
     fun shapes_haveEnoughContrast() = assertContrast(3f) { it.shapePairs() }
+
+    @Test
+    fun selectedLabelColor_hasEnoughContrastWithItsMark() {
+        LabelPaletteColor.entries.forEach {
+            val color = Color(it.argb)
+            val contrast = contrast(color.contrastingColor(), color)
+            assertTrue("$it: $contrast", contrast >= 4.5f)
+        }
+    }
+
+    @Test
+    fun labelColors_areOpaqueAndDifferent() {
+        val colors = LabelPaletteColor.entries.map { Color(it.argb) }
+        assertTrue(colors.all { it.alpha == 1f })
+        assertEquals(colors, colors.distinct())
+    }
 
     @Test
     fun contrast_ofBlackAndWhite_isTheMaximum() {

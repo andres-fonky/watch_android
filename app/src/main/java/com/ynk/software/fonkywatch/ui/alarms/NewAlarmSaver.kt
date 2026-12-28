@@ -4,6 +4,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import com.ynk.software.fonkywatch.data.AlarmSound
 import com.ynk.software.fonkywatch.data.LabelChanges
+import com.ynk.software.fonkywatch.data.LabelColor
 import com.ynk.software.fonkywatch.data.NewAlarm
 import com.ynk.software.fonkywatch.data.Vibration
 import java.time.DayOfWeek
@@ -14,6 +15,7 @@ private const val SILENT = "silent"
 private const val CUSTOM = "custom"
 private const val SAVED_SOUND_SIZE = 3
 private const val DAY_SEPARATOR = ","
+private const val NO_COLOR = "none"
 
 /**
  * The window that is open, to create an alarm or to edit one.
@@ -43,15 +45,19 @@ internal val NewAlarmSaver: Saver<NewAlarm, Any> = listSaver<NewAlarm, String?>(
     },
 )
 
-/** Keeps the changes to the alarms of a label. Null days are not the same as no days. */
+/**
+ * Keeps the changes to a label and its alarms. Null days are not the same as no days, and a null
+ * color is not the same as [NO_COLOR].
+ */
 internal val LabelChangesSaver: Saver<LabelChanges, Any> = listSaver<LabelChanges, String?>(
     save = { changes ->
         changes.sound.toSavable() +
             changes.isEnabled?.toString() +
-            changes.days?.joinToString(DAY_SEPARATOR) { it.name }
+            changes.days?.joinToString(DAY_SEPARATOR) { it.name } +
+            changes.color?.let { it.argb?.toString() ?: NO_COLOR }
     },
     restore = { saved ->
-        val (isEnabled, days) = saved.drop(SAVED_SOUND_SIZE)
+        val (isEnabled, days, color) = saved.drop(SAVED_SOUND_SIZE)
         LabelChanges(
             isEnabled = isEnabled?.toBooleanStrict(),
             days = days?.split(DAY_SEPARATOR)
@@ -59,6 +65,7 @@ internal val LabelChangesSaver: Saver<LabelChanges, Any> = listSaver<LabelChange
                 ?.map(DayOfWeek::valueOf)
                 ?.toSet(),
             sound = soundFromSavable(saved.take(SAVED_SOUND_SIZE)),
+            color = color?.let { LabelColor(if (it == NO_COLOR) null else it.toInt()) },
         )
     },
 )

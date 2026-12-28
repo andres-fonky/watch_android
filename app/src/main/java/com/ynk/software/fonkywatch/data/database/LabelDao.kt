@@ -13,6 +13,10 @@ interface LabelDao {
     @Query("SELECT name FROM labels ORDER BY id")
     fun getNamesStream(): Flow<List<String>>
 
+    /** Only the labels that have a color, from the oldest to the newest. */
+    @Query("SELECT * FROM labels WHERE color IS NOT NULL ORDER BY id")
+    fun getColoredLabelsStream(): Flow<List<LabelEntity>>
+
     @Query("SELECT * FROM labels WHERE name_key = :key")
     suspend fun findByKey(key: String): LabelEntity?
 

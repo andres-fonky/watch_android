@@ -28,6 +28,9 @@ class InMemoryAlarmRepository(
     override fun getLabelsStream(): Flow<List<String>> =
         state.map { it.labels }.distinctUntilChanged()
 
+    override fun getLabelColorsStream(): Flow<Map<String, Int>> =
+        state.map { it.labelColors }.distinctUntilChanged()
+
     override suspend fun getNextRingAt(id: Long): Long? =
         state.value.alarms.find { it.id == id && it.isEnabled }?.let { dueTimes[it.id] }
 
@@ -52,7 +55,12 @@ class InMemoryAlarmRepository(
             val before = state.value
             val alarm = before.alarms.find { it.id == id } ?: return null
             if (state.compareAndSet(before, before.minus(alarm))) {
-                return DeletedAlarm(alarm, labelId = alarm.label?.let { id }, skippedDate = null)
+                return DeletedAlarm(
+                    alarm = alarm,
+                    labelId = alarm.label?.let { id },
+                    labelColor = before.labelColors[alarm.label],
+                    skippedDate = null,
+                )
             }
         }
     }
@@ -95,6 +103,7 @@ class InMemoryAlarmRepository(
     }
 
     /**
+     * @property labelColors the color of each label by its name, without those that have none.
      * @property deletedLabels the label of each deleted alarm, by the id of the alarm, which is its
      * [DeletedAlarm.labelId] here. Without the labels that [deleteLabel] deleted.
      * @property lastId the highest id so far, because the id of a deleted alarm is not used again.
@@ -102,6 +111,7 @@ class InMemoryAlarmRepository(
     private data class State(
         val alarms: List<Alarm>,
         val labels: List<String>,
+        val labelColors: Map<String, Int> = emptyMap(),
         val deletedLabels: Map<Long, DeletedLabel> = emptyMap(),
         val lastId: Long = alarms.maxOfOrNull { it.id } ?: 0,
     ) {
@@ -148,6 +158,11 @@ class InMemoryAlarmRepository(
             return copy(
                 alarms = alarms + deleted.alarm.copy(label = stored ?: label.name),
                 labels = if (stored == null) labels.with(label) else labels,
+                labelColors = if (stored == null) {
+                    labelColors.with(label.name, deleted.labelColor)
+                } else {
+                    labelColors
+                },
             )
         }
 
@@ -166,9 +181,11 @@ class InMemoryAlarmRepository(
             val cleaned = cleanLabel(newName) ?: return null
             val current = labels.findLabel(name) ?: return null
             if ((labels - current).findLabel(cleaned) != null) return null
+            val color = if (changes.color == null) labelColors[current] else changes.color.argb
             return copy(
                 alarms = alarmsWith(current, newLabel = cleaned, changes),
                 labels = labels.map { if (it == current) cleaned else it },
+                labelColors = (labelColors - current).with(cleaned, color),
                 deletedLabels = deletedLabels.mapValues { (_, label) ->
                     if (label.name == current) label.copy(name = cleaned) else label
                 },
@@ -181,12 +198,15 @@ class InMemoryAlarmRepository(
             return copy(
                 alarms = alarmsWith(current, newLabel = null),
                 labels = labels - current,
+                labelColors = labelColors - current,
                 deletedLabels = deletedLabels.filterValues { it.name != current },
             )
         }
 
-        private fun withoutUnusedLabels(): State =
-            copy(labels = labels.filter { label -> alarms.any { it.label == label } })
+        private fun withoutUnusedLabels(): State {
+            val used = labels.filter { label -> alarms.any { it.label == label } }
+            return copy(labels = used, labelColors = labelColors.filterKeys { it in used })
+        }
 
         private fun alarmsWith(
             label: String,
@@ -220,6 +240,9 @@ class InMemoryAlarmRepository(
     private companion object {
         fun List<String>.with(label: DeletedLabel): List<String> =
             toMutableList().apply { add(label.position.coerceIn(0, size), label.name) }
+
+        fun Map<String, Int>.with(label: String, color: Int?): Map<String, Int> =
+            if (color == null) this else this + (label to color)
     }
 }
 
