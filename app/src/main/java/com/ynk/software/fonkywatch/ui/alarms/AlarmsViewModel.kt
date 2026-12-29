@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 /**
  * @property alarms the alarms that match the selected day and label or group, in the order to show
  * them.
+ * @property allAlarms every alarm, also those that the filter hides, in the same order.
  * @property labels all the labels, from the oldest to the newest.
  * @property selectedGroup the group whose labels are shown. Never at the same time as
  * [selectedLabel].
@@ -51,6 +52,7 @@ import kotlinx.coroutines.launch
  */
 data class AlarmsUiState(
     val alarms: List<Alarm> = emptyList(),
+    val allAlarms: List<Alarm> = emptyList(),
     val labels: List<String> = emptyList(),
     val selectedDay: DayOfWeek? = null,
     val selectedLabel: String? = null,
@@ -128,12 +130,13 @@ class AlarmsViewModel(
         val selectedLabel = filter.label?.takeIf { it in labels }
         val selectedGroup = filter.group?.takeIf { it in labelGroups.values }
         val alarmsByLabel = alarms.groupByLabel()
+        val allAlarms = alarms.sortedWith(compareBy(Alarm::time, Alarm::id))
         AlarmsUiState(
-            alarms = alarms
+            alarms = allAlarms
                 .filter { filter.day == null || filter.day in it.days }
                 .filter { selectedLabel == null || it.label == selectedLabel }
-                .filter { selectedGroup == null || labelGroups[it.label] == selectedGroup }
-                .sortedWith(compareBy(Alarm::time, Alarm::id)),
+                .filter { selectedGroup == null || labelGroups[it.label] == selectedGroup },
+            allAlarms = allAlarms,
             labels = labels,
             selectedDay = filter.day,
             selectedLabel = selectedLabel,
@@ -192,13 +195,14 @@ class AlarmsViewModel(
 
     /**
      * Replaces the choices of the alarm with this [id] by those of [alarm], enables it and clears
-     * the filters that would hide it. Does nothing if the alarm no longer exists.
+     * the filters that would hide it, unless [keepFilters]. Does nothing if the alarm no longer
+     * exists.
      */
-    fun updateAlarm(id: Long, alarm: NewAlarm) {
+    fun updateAlarm(id: Long, alarm: NewAlarm, keepFilters: Boolean = false) {
         val change = ++lastRingChange
         viewModelScope.launch {
             val updated = repository.updateAlarm(id, alarm) ?: return@launch
-            clearFiltersThatHide(updated)
+            if (!keepFilters) clearFiltersThatHide(updated)
             announceRing(change, id)
         }
     }
@@ -253,14 +257,17 @@ class AlarmsViewModel(
         }
     }
 
-    /** Brings the last deleted alarm back, if any, and clears the filters that would hide it. */
-    fun undoDelete() {
+    /**
+     * Brings the last deleted alarm back, if any, and clears the filters that would hide it, unless
+     * [keepFilters].
+     */
+    fun undoDelete(keepFilters: Boolean = false) {
         // Taken at once, so that a quick second tap finds nothing to restore.
         val deleted = deletedAlarm.getAndUpdate { null } ?: return
         val change = ++lastRingChange
         viewModelScope.launch {
             val restored = repository.restoreAlarm(deleted) ?: return@launch
-            clearFiltersThatHide(restored)
+            if (!keepFilters) clearFiltersThatHide(restored)
             announceRing(change, restored.id)
         }
     }

@@ -58,12 +58,14 @@ import com.ynk.software.fonkywatch.ui.components.TitledScreen
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
 /**
  * @param getCurrentTime a function, not a `Clock`, which would keep the time zone it started with.
  * @param getCurrentInstant the moment from which the time until a ring is counted.
+ * @param getCurrentDateTime decides on which day of the week an alarm that rings once is.
  */
 @Composable
 fun AlarmsScreen(
@@ -76,12 +78,16 @@ fun AlarmsScreen(
     permissions: AlarmPermissions = rememberAlarmPermissions(settings.hasAskedNotifications),
     ringToast: RingToast = rememberRingToast(),
     getCurrentInstant: () -> Instant = Instant::now,
+    getCurrentDateTime: () -> LocalDateTime = LocalDateTime::now,
+    weekViewModel: WeekViewModel = viewModel(factory = WeekViewModel.Factory),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val is24Hour = settings.alarmsTimeFormat.is24Hour(isPhone24Hour = isPhone24Hour())
     // Saved with its draft, so that rotation does not read the time or the alarm again.
     var openEditor by rememberSaveable(stateSaver = OpenEditorSaver) { mutableStateOf(null) }
     var isShowingLabels by rememberSaveable { mutableStateOf(false) }
+    // Stays true while the labels are on screen, to return to the week from them.
+    var isShowingWeek by rememberSaveable { mutableStateOf(false) }
     // The label whose window is open, as it was before editing it.
     var editedLabel by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedIds by rememberSaveable(stateSaver = AlarmIdsSaver) { mutableStateOf(emptySet()) }
@@ -119,7 +125,8 @@ fun AlarmsScreen(
             duration = SnackbarDuration.Long,
         )
         when (result) {
-            SnackbarResult.ActionPerformed -> viewModel.undoDelete()
+            // The week has no filters, so it must not change those of the list.
+            SnackbarResult.ActionPerformed -> viewModel.undoDelete(keepFilters = isShowingWeek)
             SnackbarResult.Dismissed -> viewModel.forgetDeletedAlarm(deleted)
         }
     }
@@ -134,7 +141,12 @@ fun AlarmsScreen(
         }
     }
 
-    // Keeps the scroll of the alarms while the labels are on screen.
+    val openAlarm = { alarm: Alarm -> openEditor = OpenEditor(alarm.id, alarm.toNewAlarm()) }
+    val openLabels = { if (!isWindowOpen()) isShowingLabels = true }
+    val openSettings = { if (!isWindowOpen()) onOpenSettings() }
+    val openProblem = { if (!isWindowOpen()) permissions.onProblemClick() }
+
+    // Keeps the scroll of the alarms and of the week while another screen covers them.
     val stateHolder = rememberSaveableStateHolder()
     if (isShowingLabels) {
         val closeLabels = { if (!isWindowOpen()) isShowingLabels = false }
@@ -145,6 +157,26 @@ fun AlarmsScreen(
             onBack = closeLabels,
             modifier = modifier,
         )
+    } else if (isShowingWeek) {
+        val closeWeek = { if (!isWindowOpen()) isShowingWeek = false }
+        BackHandler(onBack = closeWeek)
+        stateHolder.SaveableStateProvider("week") {
+            WeekScreen(
+                uiState = uiState,
+                is24Hour = is24Hour,
+                now = rememberCurrentTime(getCurrentDateTime),
+                showDisabled = settings.showDisabledInWeek,
+                onShowDisabledChange = weekViewModel::setShowDisabled,
+                onAlarmClick = { alarm -> if (!isWindowOpen()) openAlarm(alarm) },
+                onShowList = closeWeek,
+                onEditLabels = openLabels,
+                onOpenSettings = openSettings,
+                modifier = modifier,
+                snackbarHostState = snackbarHostState,
+                problem = permissions.problem,
+                onProblemClick = openProblem,
+            )
+        }
     } else {
         val selection = getSelection()
         BackHandler(enabled = selection.isNotEmpty(), onBack = endSelection)
@@ -164,7 +196,7 @@ fun AlarmsScreen(
                     when {
                         isWindowOpen() -> Unit
                         getSelection().isNotEmpty() -> toggleSelected(alarm)
-                        else -> openEditor = OpenEditor(alarm.id, alarm.toNewAlarm())
+                        else -> openAlarm(alarm)
                     }
                 },
                 onAddAlarm = {
@@ -178,11 +210,11 @@ fun AlarmsScreen(
                         openEditor = OpenEditor(alarmId = null, initialDraft = draft)
                     }
                 },
-                onEditLabels = { if (!isWindowOpen()) isShowingLabels = true },
-                onOpenSettings = { if (!isWindowOpen()) onOpenSettings() },
+                onEditLabels = openLabels,
+                onOpenSettings = openSettings,
                 modifier = modifier,
                 problem = permissions.problem,
-                onProblemClick = { if (!isWindowOpen()) permissions.onProblemClick() },
+                onProblemClick = openProblem,
                 onLabelLongClick = { label -> if (!isWindowOpen()) editedLabel = label },
                 onGroupClick = viewModel::toggleGroup,
                 snackbarHostState = snackbarHostState,
@@ -194,6 +226,9 @@ fun AlarmsScreen(
                     if (!isWindowOpen() && !uiState.isLoading) selectedIds = uiState.visibleIds()
                 },
                 onCancelSelection = { if (!isWindowOpen()) endSelection() },
+                onShowWeek = {
+                    if (!isWindowOpen() && getSelection().isEmpty()) isShowingWeek = true
+                },
             )
         }
     }
@@ -294,7 +329,7 @@ fun AlarmsScreen(
                         viewModel.addAlarm(alarm)
                         permissions.onAlarmAdded()
                     } else {
-                        viewModel.updateAlarm(alarmId, alarm)
+                        viewModel.updateAlarm(alarmId, alarm, keepFilters = isShowingWeek)
                     }
                 }
             },
@@ -351,6 +386,7 @@ fun AlarmsScreen(
     onDeleteSelection: () -> Unit = {},
     onSelectAll: () -> Unit = {},
     onCancelSelection: () -> Unit = {},
+    onShowWeek: () -> Unit = {},
 ) {
     val isSelecting = selectedIds.isNotEmpty()
     val locale = LocalConfiguration.current.locales[0]
@@ -372,12 +408,8 @@ fun AlarmsScreen(
                 ActionButton(R.drawable.ic_select_all, R.string.alarms_select_all, onSelectAll)
                 ActionButton(R.drawable.ic_close, R.string.action_cancel, onCancelSelection)
             } else {
-                MoreOptionsMenu(
-                    onOpenSettings = onOpenSettings,
-                    options = listOf(
-                        MenuOption(R.string.labels_edit, R.drawable.ic_edit, onEditLabels),
-                    ),
-                )
+                ActionButton(R.drawable.ic_calendar_view_week, R.string.week_open, onShowWeek)
+                AlarmsMenu(onEditLabels = onEditLabels, onOpenSettings = onOpenSettings)
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -482,7 +514,7 @@ fun AlarmsScreen(
 }
 
 @Composable
-private fun ActionButton(
+internal fun ActionButton(
     @DrawableRes icon: Int,
     @StringRes description: Int,
     onClick: () -> Unit,
@@ -491,6 +523,20 @@ private fun ActionButton(
     IconButton(onClick = onClick, modifier = modifier) {
         Icon(painter = painterResource(icon), contentDescription = stringResource(description))
     }
+}
+
+/** The three dots menu of the list and of the week. */
+@Composable
+internal fun AlarmsMenu(
+    onEditLabels: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    MoreOptionsMenu(
+        onOpenSettings = onOpenSettings,
+        modifier = modifier,
+        options = listOf(MenuOption(R.string.labels_edit, R.drawable.ic_edit, onEditLabels)),
+    )
 }
 
 @Composable

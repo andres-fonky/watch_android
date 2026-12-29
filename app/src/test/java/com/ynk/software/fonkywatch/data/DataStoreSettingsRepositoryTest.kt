@@ -55,6 +55,7 @@ class DataStoreSettingsRepositoryTest {
         faceDown = FaceDownAction.STOP,
         keepScreenOnWithStopwatch = true,
         showStopwatchHundredths = false,
+        showDisabledInWeek = false,
         hasAskedNotifications = true,
     )
 
@@ -147,6 +148,11 @@ class DataStoreSettingsRepositoryTest {
 
         assertFalse(initial.keepScreenOnWithStopwatch)
         assertTrue(initial.showStopwatchHundredths)
+    }
+
+    @Test
+    fun weekSettings_startShowingTheDisabledAlarms() {
+        assertTrue(AppSettings().showDisabledInWeek)
     }
 
     @Test

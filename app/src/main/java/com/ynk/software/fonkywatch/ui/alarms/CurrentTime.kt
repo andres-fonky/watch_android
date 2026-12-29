@@ -13,14 +13,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import java.time.LocalTime
 
 /**
  * The time from [getCurrentTime], read again on every return to the app and, while it is visible,
  * every minute and when the phone's time or time zone changes.
  */
 @Composable
-internal fun rememberCurrentTime(getCurrentTime: () -> LocalTime): LocalTime {
+internal fun <T> rememberCurrentTime(getCurrentTime: () -> T): T {
     val context = LocalContext.current
     val currentGetCurrentTime by rememberUpdatedState(getCurrentTime)
     var time by remember { mutableStateOf(getCurrentTime()) }

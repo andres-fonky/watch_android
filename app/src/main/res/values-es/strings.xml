@@ -106,6 +106,16 @@
     </plurals>
     <string name="alarms_delete_text">No se puede deshacer.</string>
     <string name="alarm_switch_description">Alarma: %1$s</string>
+    <string name="week_title">Semana</string>
+    <string name="week_open">Ver semana</string>
+    <string name="week_close">Ver lista</string>
+    <string name="week_show_disabled">Mostrar desactivadas</string>
+    <!-- For a day whose alarms are all disabled and hidden. -->
+    <string name="week_none_active">Ninguna activa</string>
+    <!-- What TalkBack reads for an alarm of the week: its time and its label. -->
+    <string name="week_alarm_description">%1$s, %2$s</string>
+    <!-- What TalkBack reads after an alarm that is off. -->
+    <string name="week_alarm_disabled">Desactivada</string>
     <string name="alarm_create_title">Crear alarma</string>
     <string name="alarm_edit_title">Editar alarma</string>
     <string name="alarm_deleted">Alarma eliminada</string>

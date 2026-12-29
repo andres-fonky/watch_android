@@ -19,6 +19,7 @@ class ColorContrastTest {
         "secondary text and unselected label" to (onSurfaceVariant to surface),
         "Accept, Snooze and selected day" to (onPrimary to primary),
         "Cancel and Stop" to (onTertiary to tertiary),
+        "disabled alarm of the week" to (onSurfaceVariant to outlineVariant),
         "warning above the alarms" to (onErrorContainer to errorContainer),
         "selected label" to (onSecondaryContainer to secondaryContainer),
         "name of a group" to (onSurface to surfaceContainerHigh),
