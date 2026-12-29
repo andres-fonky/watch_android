@@ -128,6 +128,44 @@ class LanguagesTest {
         listOf(R.string.alarm_deleted, R.string.action_undo)
             .map(localizedContext(languages)::getString)
 
+    @Test
+    fun weekTexts_areInTheLanguageOfThePhone() {
+        assertEquals(
+            listOf(
+                "Semana",
+                "Ver semana",
+                "Ver lista",
+                "Mostrar desactivadas",
+                "Ninguna activa",
+                "Desactivada",
+                "Una vez",
+            ),
+            weekTexts("es-ES"),
+        )
+        assertEquals(
+            listOf(
+                "Week",
+                "Show week",
+                "Show list",
+                "Show disabled",
+                "None active",
+                "Disabled",
+                "Once",
+            ),
+            weekTexts("en-US"),
+        )
+    }
+
+    private fun weekTexts(languages: String): List<String> = listOf(
+        R.string.week_title,
+        R.string.week_open,
+        R.string.week_close,
+        R.string.week_show_disabled,
+        R.string.week_none_active,
+        R.string.week_alarm_disabled,
+        R.string.days_once,
+    ).map(localizedContext(languages)::getString)
+
     private fun labelTexts(languages: String): List<String> {
         val localized = localizedContext(languages)
         fun quantity(@PluralsRes id: Int, count: Int) =

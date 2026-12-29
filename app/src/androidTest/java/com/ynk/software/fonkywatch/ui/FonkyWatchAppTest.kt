@@ -10,8 +10,10 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isHeading
@@ -20,10 +22,15 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -33,6 +40,7 @@ import com.ynk.software.fonkywatch.data.DataStoreStopwatchRepository
 import com.ynk.software.fonkywatch.data.StartScreen
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -128,6 +136,34 @@ class FonkyWatchAppTest {
                 .assertCountEquals(count + 1)
             Espresso.pressBack()
         }
+    }
+
+    @Test
+    fun weekIcon_isOnlyOnAlarms() {
+        setApp()
+
+        titles.forEach { title ->
+            option(title).performClick()
+            val count = if (title == R.string.alarms_title) 1 else 0
+            composeRule.onAllNodesWithContentDescription(text(R.string.week_open))
+                .assertCountEquals(count)
+        }
+    }
+
+    @Test
+    fun endOfTheWeek_isAboveTheMenu() {
+        setApp()
+        composeRule.onNodeWithContentDescription(text(R.string.week_open)).performClick()
+
+        val sunday = isHeading() and hasText(text(R.string.day_sunday))
+        val week = composeRule.onNode(hasScrollToNodeAction())
+        week.performScrollToNode(sunday)
+        repeat(3) { week.performTouchInput { swipeUp() } }
+
+        val card = composeRule.onNode(sunday).onParent().getUnclippedBoundsInRoot()
+        val menu = option(R.string.alarms_title).getUnclippedBoundsInRoot()
+        // On a wide screen the menu is at the side.
+        assertTrue("$card, $menu", card.bottom <= menu.top || card.left >= menu.right)
     }
 
     /** With the stopwatch of the app, which is left at zero. */

@@ -13,6 +13,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -37,11 +38,13 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.filter
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -51,12 +54,15 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -78,6 +84,7 @@ import com.ynk.software.fonkywatch.data.AppSettings
 import com.ynk.software.fonkywatch.data.InMemoryAlarmRepository
 import com.ynk.software.fonkywatch.data.LabelChanges
 import com.ynk.software.fonkywatch.data.LabelGroup
+import com.ynk.software.fonkywatch.data.SettingsRepository
 import com.ynk.software.fonkywatch.data.TimeFormat
 import com.ynk.software.fonkywatch.data.Vibration
 import com.ynk.software.fonkywatch.ui.assertFillColor
@@ -85,12 +92,15 @@ import com.ynk.software.fonkywatch.ui.theme.DarkColorScheme
 import com.ynk.software.fonkywatch.ui.theme.FonkyWatchTheme
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -111,6 +121,8 @@ class AlarmsScreenTest {
     private val ringToast = FakeRingToast()
     private val filePicker = FakeFilePicker()
     private val sounds = AddingSoundRepository()
+    private val storedSettings = InMemorySettingsRepository()
+    private val weekViewModel = WeekViewModel(storedSettings)
     private val song = AlarmSound.Custom(uri = "file:///alarm_sounds/song.mp3", name = "Song")
 
     private val workAlarm = Alarm(
@@ -2190,6 +2202,204 @@ class AlarmsScreenTest {
         assertToasts(ringsIn(minutes = 2))
     }
 
+    @Test
+    fun weekIcon_opensTheWeek_andTheListIconTakesItsPlace() {
+        setScreenWithAlarms()
+        val weekIcon = icon(R.string.week_open).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val menu = icon(R.string.more_options).getUnclippedBoundsInRoot()
+        assertTrue(weekIcon.right <= menu.left)
+
+        openWeek()
+
+        icon(R.string.week_open).assertDoesNotExist()
+        assertEquals(weekIcon, icon(R.string.week_close).getUnclippedBoundsInRoot())
+        addButton().assertDoesNotExist()
+        assertWeekDay(DayOfWeek.MONDAY, workAlarm, sportAlarm)
+        assertWeekDay(DayOfWeek.TUESDAY, workAlarm)
+    }
+
+    @Test
+    fun bothWaysBackFromTheWeek_keepTheFiltersAndTheScrollOfTheList() {
+        val alarms = List(20) { workAlarm.copy(id = it + 1L, time = LocalTime.of(it, 0)) }
+        val viewModel = setScreenWithAlarms(alarms + sportAlarm.copy(id = 21))
+        chip("Work").performClick()
+        day(R.string.day_monday).performClick()
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(alarms.size + 1)
+        val stateBefore = composeRule.runOnIdle { viewModel.uiState.value }
+        val lastBefore = card(alarms.last()).assertIsDisplayed().getUnclippedBoundsInRoot()
+
+        listOf({ closeWeek() }, { Espresso.pressBack() }).forEach { goBack ->
+            openWeek()
+            goBack()
+
+            weekTitle().assertDoesNotExist()
+            assertEquals(lastBefore, card(alarms.last()).getUnclippedBoundsInRoot())
+            composeRule.runOnIdle { assertEquals(stateBefore, viewModel.uiState.value) }
+        }
+    }
+
+    @Test
+    fun weekIcon_isNotThereWhileSelecting() {
+        setScreenWithAlarms()
+
+        hold(workAlarm)
+        icon(R.string.week_open).assertDoesNotExist()
+
+        icon(R.string.action_cancel).performClick()
+        icon(R.string.week_open).assertIsDisplayed()
+    }
+
+    @Test
+    fun week_survivesRecreation() {
+        val restorationTester = setRestorableScreen(viewModelWithAlarms())
+        openWeek()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        weekTitle().assertIsDisplayed()
+        icon(R.string.week_close).performClick()
+        assertShownAlarms(workAlarm, sportAlarm)
+    }
+
+    @Test
+    fun alarmEditedFromTheWeek_isSeenThereAtOnce_switchedOn_andTheFiltersStay() {
+        val viewModel = setScreenWithAlarms()
+        chip("Work").performClick()
+        openWeek()
+
+        card(sportAlarm).performScrollTo().performClick()
+        windowTitle(R.string.alarm_edit_title).assertIsDisplayed()
+        windowDay(R.string.day_monday).performScrollTo().performClick()
+        windowDay(R.string.day_sunday).performScrollTo().performClick()
+        button(R.string.action_accept).performClick()
+
+        assertNoWindow()
+        assertWeekDay(DayOfWeek.MONDAY, workAlarm)
+        assertWeekDay(DayOfWeek.SUNDAY, sportAlarm)
+        card(sportAlarm).assert(
+            SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription),
+        )
+        composeRule.runOnIdle {
+            assertEquals("Work", viewModel.uiState.value.selectedLabel)
+            assertEquals(listOf(workAlarm), viewModel.uiState.value.alarms)
+        }
+    }
+
+    @Test
+    fun alarmDeletedFromTheWeek_disappearsAtOnce_andUndoBringsItBack_withoutTouchingTheFilters() {
+        val viewModel = setScreenWithAlarms()
+        chip("Work").performClick()
+        openWeek()
+
+        delete(sportAlarm)
+        deletedNotice().assertIsDisplayed()
+        assertWeekDay(DayOfWeek.MONDAY, workAlarm)
+
+        button(R.string.action_undo).performClick()
+        assertWeekDay(DayOfWeek.MONDAY, workAlarm, sportAlarm)
+        weekTitle().assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals("Work", viewModel.uiState.value.selectedLabel) }
+    }
+
+    @Test
+    fun editWindowOfTheWeek_survivesRecreation_andBackClosesItBeforeTheWeek() {
+        val restorationTester = setRestorableScreen(viewModelWithAlarms())
+        openWeek()
+        card(sportAlarm).performScrollTo().performClick()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+        windowTitle(R.string.alarm_edit_title).assertIsDisplayed()
+
+        Espresso.pressBack()
+        assertNoWindow()
+        weekTitle().assertIsDisplayed()
+    }
+
+    @Test
+    fun labelsOpenedFromTheWeek_returnToIt() {
+        setScreenWithAlarms()
+        openWeek()
+
+        openLabels()
+        labelsTitle().assertIsDisplayed()
+        leaveLabels()
+
+        weekTitle().assertIsDisplayed()
+    }
+
+    @Test
+    fun switchOfTheWeek_isStored_andHidesTheDisabledAlarmsOnlyThere() {
+        val viewModel = viewModelWithAlarms()
+        composeRule.setContent {
+            val settings by storedSettings.stored.collectAsState()
+            Screen(viewModel, settings) { LocalTime.NOON }
+        }
+        openWeek()
+
+        composeRule.onNode(isToggleable()).assertIsOn().performClick().assertIsOff()
+        assertWeekDay(DayOfWeek.MONDAY, workAlarm)
+        composeRule.runOnIdle {
+            assertEquals(AppSettings(showDisabledInWeek = false), storedSettings.stored.value)
+        }
+
+        closeWeek()
+        assertShownAlarms(workAlarm, sportAlarm)
+        assertAlarms(viewModel, workAlarm, sportAlarm)
+
+        openWeek()
+        composeRule.onNode(isToggleable()).assertIsOff()
+    }
+
+    @Test
+    fun oneTimeAlarm_isInTheWeekInTheDayThatItRings() {
+        val today = workAlarm.copy(id = 5, time = LocalTime.of(12, 1), days = emptySet())
+        val tomorrow = workAlarm.copy(id = 6, time = LocalTime.of(12, 0), days = emptySet())
+        setScreenWithAlarms(listOf(today, tomorrow))
+        openWeek()
+
+        assertWeekDay(DayOfWeek.WEDNESDAY, today)
+        assertWeekDay(DayOfWeek.THURSDAY, tomorrow)
+        assertWeekDay(DayOfWeek.FRIDAY)
+    }
+
+    @Test
+    fun week_showsTheProblemOfTheAlarms_andATapSolvesIt() {
+        var clicks = 0
+        val permissions = AlarmPermissions(
+            problem = AlarmProblem.EXACT_ALARMS,
+            onProblemClick = { clicks++ },
+        )
+        composeRule.setContent {
+            Screen(viewModelWithDueTimes(), permissions = permissions) { LocalTime.NOON }
+        }
+        openWeek()
+
+        button(R.string.alarm_problem_exact).assertIsDisplayed().performClick()
+
+        assertEquals(1, clicks)
+    }
+
+    private fun openWeek() {
+        icon(R.string.week_open).performClick()
+        weekTitle().assertIsDisplayed()
+    }
+
+    private fun closeWeek() {
+        icon(R.string.week_close).performClick()
+    }
+
+    private fun weekTitle() =
+        composeRule.onNode(isHeading() and hasText(text(R.string.week_title)))
+
+    /** Checks the alarms in the card of [day], in order. */
+    private fun assertWeekDay(day: DayOfWeek, vararg alarms: Alarm) {
+        val title = isHeading() and hasText(text(day.nameRes))
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(title)
+        val boxes = composeRule.onNode(title).onParent().onChildren().filter(hasClickAction())
+        boxes.assertCountEquals(alarms.size)
+        alarms.forEachIndexed { index, alarm -> boxes[index].assertTextEquals(timeText(alarm)) }
+    }
+
     /** The labels are ordered as text, so all of them have two digits. */
     private fun twelveLabels() = List(12) { "Label ${it + 11}" }
 
@@ -2305,6 +2515,7 @@ class AlarmsScreenTest {
         viewModel: AlarmsViewModel,
         settings: AppSettings = AppSettings(),
         permissions: AlarmPermissions = AlarmPermissions(),
+        getCurrentDateTime: () -> LocalDateTime = { WEDNESDAY_NOON },
         getCurrentTime: () -> LocalTime,
     ) {
         FonkyWatchTheme {
@@ -2317,6 +2528,8 @@ class AlarmsScreenTest {
                 permissions = permissions,
                 ringToast = ringToast,
                 getCurrentInstant = { NOW },
+                getCurrentDateTime = getCurrentDateTime,
+                weekViewModel = weekViewModel,
             )
         }
     }
@@ -2477,6 +2690,17 @@ private const val FILE_URI = "content://files/song"
 private const val TOAST_CANCELLED = "cancelled"
 
 private val NOW: Instant = Instant.parse("2026-07-15T12:00:00Z")
+
+private val WEDNESDAY_NOON: LocalDateTime = LocalDateTime.of(2026, 7, 15, 12, 0)
+
+private class InMemorySettingsRepository : SettingsRepository {
+    val stored = MutableStateFlow(AppSettings())
+
+    override fun getSettingsStream(): Flow<AppSettings> = stored
+
+    override suspend fun updateSettings(change: AppSettings.() -> AppSettings) =
+        stored.update(change)
+}
 
 /** Writes down the texts shown, and [TOAST_CANCELLED] for each time that it was cancelled. */
 private class FakeRingToast : RingToast {

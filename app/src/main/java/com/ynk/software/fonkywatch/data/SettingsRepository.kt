@@ -82,6 +82,7 @@ class DataStoreSettingsRepository(
                 this[KEEP_SCREEN_ON_WITH_STOPWATCH] ?: initial.keepScreenOnWithStopwatch,
             showStopwatchHundredths =
                 this[SHOW_STOPWATCH_HUNDREDTHS] ?: initial.showStopwatchHundredths,
+            showDisabledInWeek = this[SHOW_DISABLED_IN_WEEK] ?: initial.showDisabledInWeek,
             hasAskedNotifications = this[HAS_ASKED_NOTIFICATIONS] ?: initial.hasAskedNotifications,
         )
     }
@@ -102,6 +103,7 @@ class DataStoreSettingsRepository(
         this[FACE_DOWN] = settings.faceDown.name
         this[KEEP_SCREEN_ON_WITH_STOPWATCH] = settings.keepScreenOnWithStopwatch
         this[SHOW_STOPWATCH_HUNDREDTHS] = settings.showStopwatchHundredths
+        this[SHOW_DISABLED_IN_WEEK] = settings.showDisabledInWeek
         this[HAS_ASKED_NOTIFICATIONS] = settings.hasAskedNotifications
 
         remove(NEW_ALARM_SOUND_URI)
@@ -150,6 +152,7 @@ class DataStoreSettingsRepository(
         val FACE_DOWN = stringPreferencesKey("face_down")
         val KEEP_SCREEN_ON_WITH_STOPWATCH = booleanPreferencesKey("keep_screen_on_with_stopwatch")
         val SHOW_STOPWATCH_HUNDREDTHS = booleanPreferencesKey("show_stopwatch_hundredths")
+        val SHOW_DISABLED_IN_WEEK = booleanPreferencesKey("show_disabled_in_week")
         val HAS_ASKED_NOTIFICATIONS = booleanPreferencesKey("has_asked_notifications")
 
         const val SOUND_PHONE = "phone"

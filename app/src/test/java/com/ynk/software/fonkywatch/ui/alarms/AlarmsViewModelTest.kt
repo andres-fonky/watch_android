@@ -122,6 +122,22 @@ class AlarmsViewModelTest {
     }
 
     @Test
+    fun allAlarms_ignoreEveryFilter_andHaveTheSameOrder() = runTest {
+        repository.setGroupedAlarms()
+        repository.alarms.update { it?.reversed() }
+        val viewModel = collectedViewModel()
+
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Work")
+        assertEquals(listOf(1L), viewModel.shownIds())
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), viewModel.allIds())
+
+        viewModel.toggleGroup("Daily")
+        assertEquals(listOf(1L, 2L), viewModel.shownIds())
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), viewModel.allIds())
+    }
+
+    @Test
     fun beforeTheFirstData_isLoading() = runTest {
         val viewModel = collectedViewModel()
 
@@ -386,6 +402,25 @@ class AlarmsViewModelTest {
     }
 
     @Test
+    fun updateAlarm_withKeepFilters_leavesTheFiltersThatHideIt() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.MONDAY)
+        viewModel.toggleLabel("Work")
+
+        viewModel.updateAlarm(
+            id = 1,
+            alarm = NewAlarm(LocalTime.of(12, 0), setOf(DayOfWeek.SUNDAY), label = "Sport"),
+            keepFilters = true,
+        )
+
+        assertEquals(DayOfWeek.MONDAY, viewModel.uiState.value.selectedDay)
+        assertEquals("Work", viewModel.uiState.value.selectedLabel)
+        assertEquals(emptyList<Long>(), viewModel.shownIds())
+        assertEquals(listOf(2L, 3L, 4L, 1L), viewModel.allIds())
+    }
+
+    @Test
     fun updateAlarm_withUnknownId_keepsTheAlarmsAndTheFilters() = runTest {
         repository.setFilterableAlarms()
         val viewModel = collectedViewModel()
@@ -468,6 +503,23 @@ class AlarmsViewModelTest {
         assertEquals(DayOfWeek.MONDAY, viewModel.uiState.value.selectedDay)
         assertNull(viewModel.uiState.value.selectedLabel)
         assertEquals(listOf(1L, 2L), viewModel.shownIds())
+    }
+
+    @Test
+    fun undoDelete_withKeepFilters_leavesTheFiltersThatHideTheAlarm() = runTest {
+        repository.setFilterableAlarms()
+        val viewModel = collectedViewModel()
+        viewModel.toggleDay(DayOfWeek.SATURDAY)
+        viewModel.toggleLabel("Work")
+        viewModel.deleteAlarm(2)
+        assertEquals(listOf(1L, 3L, 4L), viewModel.allIds())
+
+        viewModel.undoDelete(keepFilters = true)
+
+        assertEquals(DayOfWeek.SATURDAY, viewModel.uiState.value.selectedDay)
+        assertEquals("Work", viewModel.uiState.value.selectedLabel)
+        assertEquals(listOf(3L), viewModel.shownIds())
+        assertEquals(listOf(1L, 2L, 3L, 4L), viewModel.allIds())
     }
 
     @Test
@@ -1384,6 +1436,8 @@ class AlarmsViewModelTest {
     }
 
     private fun AlarmsViewModel.shownIds() = uiState.value.alarms.map { it.id }
+
+    private fun AlarmsViewModel.allIds() = uiState.value.allAlarms.map { it.id }
 
     /** Checks both filters of the labels. At most one is ever set. */
     private fun assertFilters(

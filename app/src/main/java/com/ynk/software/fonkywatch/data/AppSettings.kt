@@ -21,6 +21,7 @@ import java.time.Duration
  * sight.
  * @property showStopwatchHundredths whether the stopwatch and its laps show hundredths. It always
  * measures them.
+ * @property showDisabledInWeek whether the week screen also shows the alarms that are disabled.
  * @property hasAskedNotifications whether the app has already asked for the notification permission.
  * It is not a choice: the app asks by itself only once.
  */
@@ -41,6 +42,7 @@ data class AppSettings(
     val faceDown: FaceDownAction = FaceDownAction.NOTHING,
     val keepScreenOnWithStopwatch: Boolean = false,
     val showStopwatchHundredths: Boolean = true,
+    val showDisabledInWeek: Boolean = true,
     val hasAskedNotifications: Boolean = false,
 )
 
